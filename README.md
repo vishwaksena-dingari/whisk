@@ -179,7 +179,7 @@ This shows how each model gets sorted into one bucket or the other.
 flowchart TD
     HF[HuggingFace hub] --> N
     OL["Ollama (ollama list)"] --> N
-    LM["LM Studio .gguf files"] --> N
+    LM["LM Studio model dirs"] --> N
     PT[PyTorch hub checkpoints] --> N
     N["normalize each model<br/>family+size key · quant · variant"] --> Grp[group by family+size]
     Grp --> Cnf{"≥2 known quants<br/>OR ≥2 variants?"}
@@ -301,6 +301,14 @@ A short map. The full per-item list, with the reason each item is safe to remove
 
 Scope: scree sticks to dev and ML tooling and does not scan all of `~/Library`. General application
 and preference cleanup is out of scope; that's a different job with a different trust model.
+
+One dev-tooling item is reported but never cleaned: Xcode simulator runtimes under
+`/Library/Developer/CoreSimulator`. They are frequently the largest single consumer on a Mac that
+has shipped an iOS build, and they sit outside `~`, owned by root. scree refuses to run as root, so
+no flag it has - `--apply` included - can remove a byte of them. `--report` names the tree and hands
+you `xcrun simctl runtime list` / `runtime delete` rather than pretending the space is reclaimable.
+It is deliberately not sized: `du` over that tree took 51s on a 90 GB install, which would either
+stall every report or be killed and drop the section silently.
 
 ## Configuration
 

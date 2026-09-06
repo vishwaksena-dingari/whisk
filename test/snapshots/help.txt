@@ -308,10 +308,13 @@ MODELS (--models): Interactive, per-tool confirmation.
      If you confirm, deletes all models via 'ollama rm <model>'.
      Re-download any model: ollama pull <model-name>
 
-  2. LM Studio .gguf files (~/.lmstudio/models/)
-     Scans for all *.gguf model files recursively and lists each
-     one with its size (e.g. 6.9G MythoMax, 4.4G Dolphin).
-     If confirmed, deletes all .gguf files.
+  2. LM Studio models (~/.lmstudio/models/)
+     Lists each model directory with its size, in LM Studio's own
+     <publisher>/<repo> layout (e.g. 7.9G prism-ml/Bonsai-27B-mlx-2bit).
+     Covers GGUF and MLX/safetensors alike, including sharded weights;
+     a directory carrying no weight or config file is left alone.
+     If confirmed, deletes the whole model directory, so no orphaned
+     config.json or tokenizer.json is left behind.
      Re-download: use the LM Studio app's model browser.
 
   3. HuggingFace cache (~/.cache/huggingface)

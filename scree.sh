@@ -418,10 +418,13 @@ MODELS (--models): Interactive, per-tool confirmation.
      If you confirm, deletes all models via 'ollama rm <model>'.
      Re-download any model: ollama pull <model-name>
 
-  2. LM Studio .gguf files (~/.lmstudio/models/)
-     Scans for all *.gguf model files recursively and lists each
-     one with its size (e.g. 6.9G MythoMax, 4.4G Dolphin).
-     If confirmed, deletes all .gguf files.
+  2. LM Studio models (~/.lmstudio/models/)
+     Lists each model directory with its size, in LM Studio's own
+     <publisher>/<repo> layout (e.g. 7.9G prism-ml/Bonsai-27B-mlx-2bit).
+     Covers GGUF and MLX/safetensors alike, including sharded weights;
+     a directory carrying no weight or config file is left alone.
+     If confirmed, deletes the whole model directory, so no orphaned
+     config.json or tokenizer.json is left behind.
      Re-download: use the LM Studio app's model browser.
 
   3. HuggingFace cache (~/.cache/huggingface)
@@ -1677,6 +1680,45 @@ _hkb() {  # kb -> human
   else printf "%dK" "$kb"; fi
 }
 
+# ── LM Studio model enumeration ───────────────────────────────────────────────────────────
+# LM Studio lays models out as models/<publisher>/<repo>/<files>, and the UNIT of a model is
+# the repo DIRECTORY, never a single weight file. A GGUF repo holds one .gguf plus config and
+# tokenizer JSON; an MLX repo holds model.safetensors - often SHARDED as model-0000N-of-0000M -
+# plus the same metadata. Enumerating by file extension got both cases wrong. It missed MLX
+# outright (zero .gguf in an mlx repo, so the delete glob matched nothing while the header still
+# printed `du` of the parent directory, advertising GB it could not free), and for GGUF it
+# deleted the weight and orphaned the config dir. Directory-level is the only unit where the
+# thing measured and the thing deleted are the SAME object.
+# (Pinned by the LM Studio MLX/decoy tests in test/run.zsh.)
+_lms_is_model_dir() {   # $1 = candidate <publisher>/<repo> dir; 0 when it looks like weights
+  local d=$1 f
+  [[ -d "$d" ]] || return 1
+  # An ALLOWLIST, not a denylist: a directory is only ever a delete candidate when it positively
+  # carries a weight or config marker. Anything else a user parked under models/ is left alone,
+  # which is what bounds the blast radius of moving from file-scoped to directory-scoped removal.
+  for f in "$d"/*.gguf(N.) "$d"/*.safetensors(N.) "$d"/*.bin(N.) "$d"/*.pt(N.) \
+           "$d"/*.pth(N.) "$d"/*.npz(N.) "$d"/*.mlx(N.) "$d"/config.json(N.); do
+    return 0
+  done
+  return 1
+}
+
+_lms_scan() {   # ONE walk. Fills _LMS_DIRS, _LMS_KB (parallel arrays) and _LMS_TOTAL_KB.
+  # One `du -sk` per model dir, reused for BOTH the per-row size and the header total, so the
+  # figure next to the delete prompt is summed from exactly the paths the delete path iterates.
+  _LMS_DIRS=(); _LMS_KB=(); _LMS_TOTAL_KB=0
+  local d kb
+  for d in ~/.lmstudio/models/*/*(N/); do
+    _lms_is_model_dir "$d" || { _dbg "lmstudio: skipped non-model dir $d"; continue; }
+    kb=$(_run_timeout "${SCREE_SIZE_TIMEOUT:-20}" du -sk "$d" 2>/dev/null | cut -f1)
+    # A `du` that fails or times out is skipped, but a genuine 0 is KEPT: a model dir that rounds
+    # to zero kilobytes is still a real directory the user asked to remove, and dropping it here
+    # would quietly put it out of reach of both the listing and the ignore-list check.
+    [[ "$kb" == <-> ]] || continue
+    _LMS_DIRS+=("$d"); _LMS_KB+=("$kb"); (( _LMS_TOTAL_KB += kb ))
+  done
+}
+
 
 
 # Skip-branch tracing. Preview output prints only POSITIVES - what would be deleted - and is
@@ -1983,8 +2025,13 @@ if $REPORT; then
     nm="${${d:t}#models--}"; nm="${nm//--//}"
     _mdl_add HF "$nm" "$(_run_timeout "${SCREE_SIZE_TIMEOUT:-20}" du -sk "$d" 2>/dev/null | cut -f1)" "$d"
   done
-  for f in ~/.lmstudio/models/**/*.gguf(N.); do
-    _mdl_add LMStudio "${f:t:r}" "$(_run_timeout "${SCREE_SIZE_TIMEOUT:-20}" du -sk "$f" 2>/dev/null | cut -f1)" "$f"
+  # Directory-scoped, so an MLX repo (safetensors, no .gguf) reaches the duplicate-model finder
+  # instead of silently contributing nothing. The repo dir name also carries family + parameter
+  # count, which is what _norm_model matches on, so it keys better than a bare .gguf basename.
+  _lms_scan
+  local _lms_i
+  for (( _lms_i = 1; _lms_i <= ${#_LMS_DIRS[@]}; _lms_i++ )); do
+    _mdl_add LMStudio "${_LMS_DIRS[_lms_i]:t}" "${_LMS_KB[_lms_i]}" "${_LMS_DIRS[_lms_i]}"
   done
   for f in ~/.cache/torch/hub/checkpoints/*(N.); do
     _mdl_add PyTorch "${f:t:r}" "$(_run_timeout "${SCREE_SIZE_TIMEOUT:-20}" du -sk "$f" 2>/dev/null | cut -f1)" "$f"
@@ -2185,6 +2232,38 @@ if $REPORT; then
     done
     echo "  Read-only, scree stays dev/ML-scoped; general app leftovers are a job for a dedicated app uninstaller."
     echo "  Bundle-id to app mapping is imperfect - verify the app is really gone before removing one."
+  fi
+
+  # ── Xcode simulator runtimes (read-only advisory) ──────────────────────────────────────────
+  # Simulator runtimes and their dyld cache are the biggest dev-tooling item on a Mac that has
+  # ever shipped an iOS build, routinely tens of GB, and they are INVISIBLE to every check above:
+  # they live under /Library (system-wide), not ~/Library. scree cannot reclaim them and should
+  # not pretend otherwise. The tree is root:wheel, and scree refuses to run as root by design (see
+  # the EUID guard at the top), so there is no code path here that could delete a byte of it.
+  # Reporting it is still worth doing: the alternative is a user staring at a full disk while the
+  # single largest consumer goes unmentioned because it sits one directory above scree's reach.
+  # Deliberately NOT wired into --apply, --models or the picker; --report only.
+  # NOT sized. `du -sk` on this tree measured 51s on a 90G install, well past SCREE_SIZE_TIMEOUT,
+  # so sizing it would either stall every --report or be killed and silently drop the section - the
+  # failure this block was added to prevent. Runtime volumes are counted instead (a directory read,
+  # instant) and `simctl runtime list` is handed to the user as the tool that reports sizes safely.
+  local _sim_root=/Library/Developer/CoreSimulator
+  local _sim_vols=("$_sim_root"/Volumes/*(N))
+  if (( ${#_sim_vols[@]} )); then
+    local _sim_sub
+    echo ""
+    echo "$(c_head "── Xcode simulator runtimes (${#_sim_vols[@]} installed) ──")"
+    for _sim_sub in Volumes Cryptex Caches; do
+      [[ -d "$_sim_root/$_sim_sub" ]] && printf "    %s\n" "$_sim_root/$_sim_sub"
+    done
+    echo "  Read-only, and the one thing here scree can never clean: this is under /Library, owned"
+    echo "  by root, and scree refuses to run as root - so no flag, --apply included, touches it."
+    echo "  Often the largest dev-tooling consumer on a Mac that has shipped an iOS build, and it is"
+    echo "  invisible to every ~/-scoped check above. Not junk either: removing a runtime costs a"
+    echo "  multi-GB re-download and breaks simulators still pinned to it. Prune it deliberately:"
+    echo "    xcrun simctl runtime list          # what exists, with sizes and what still uses it"
+    echo "    xcrun simctl runtime delete <id>   # remove one you have confirmed is unused"
+    echo "    xcrun simctl delete unavailable    # devices whose runtime is already gone"
   fi
 
   # Ignore list summary
@@ -2675,29 +2754,34 @@ if $MODELS; then
   fi
 
   if [[ -d ~/.lmstudio/models ]]; then
-    echo ""
-    LMS_SIZE=$(du -sh ~/.lmstudio/models 2>/dev/null | cut -f1)
-    echo "$(c_head "── LM Studio models (${LMS_SIZE}) ──")"
-    # LM Studio stores models at models/<publisher>/<repo>/<file>.gguf, so depth 4 covers the real
-    # layout with a margin. Unbounded, this walks whatever else the user has put under models/ -
-    # and it runs three times across the report, JSON and delete paths.
-    find ~/.lmstudio/models -maxdepth 4 -name "*.gguf" 2>/dev/null | while IFS= read -r f; do
-      printf "  %-8s %s\n" "$(du -sh "$f" 2>/dev/null | cut -f1)" "${f/#$HOME\/.lmstudio\/models\//}"
-    done
-    if _ask "Delete all LM Studio .gguf files?"; then
-      if $DRY_RUN; then
-        find ~/.lmstudio/models -maxdepth 4 -name "*.gguf" 2>/dev/null | while IFS= read -r f; do
-          echo "  [dry-run] would delete: $f"
-        done
-      else
-        # Route each .gguf through _rm so deletion is logged, safe-root-guarded, ignore-aware,
-        # and tallied. Process substitution (not a pipe) keeps the loop in the main shell, so
-        # _rm's _FREED_KB increment is not lost to a subshell. NUL-safe for spaced paths.
-        local f
-        while IFS= read -r -d '' f; do
-          _rm "$f"
-        done < <(find ~/.lmstudio/models -maxdepth 4 -name "*.gguf" -print0 2>/dev/null)
-        echo "  Done. Re-download models from the LM Studio app."
+    # ONE enumeration feeds the header total, the per-row listing, the dry-run list and the
+    # delete loop. The previous shape sized the parent directory with `du -sh` but scoped
+    # deletion to a `*.gguf` glob: on an MLX-only install that printed "LM Studio models (7.9G)"
+    # above a prompt that could not remove a single byte. A header may never be computed by a
+    # different mechanism than the delete path it sits above.
+    _lms_scan
+    if (( ${#_LMS_DIRS[@]} )); then
+      echo ""
+      echo "$(c_head "── LM Studio models ($(_hkb $_LMS_TOTAL_KB)) ──")"
+      local _lms_i
+      for (( _lms_i = 1; _lms_i <= ${#_LMS_DIRS[@]}; _lms_i++ )); do
+        printf "  %-8s %s\n" "$(_hkb ${_LMS_KB[_lms_i]})" \
+          "${_LMS_DIRS[_lms_i]/#$HOME\/.lmstudio\/models\//}"
+      done
+      if _ask "Delete all LM Studio models?"; then
+        if $DRY_RUN; then
+          for (( _lms_i = 1; _lms_i <= ${#_LMS_DIRS[@]}; _lms_i++ )); do
+            echo "  [dry-run] would delete: ${_LMS_DIRS[_lms_i]}"
+          done
+        else
+          # Route each repo dir through _rm so removal is logged, safe-root-guarded,
+          # ignore-aware and tallied into _FREED_KB. Iterating an array (not a pipe) keeps
+          # the loop in the main shell and is safe for paths with spaces or newlines.
+          for (( _lms_i = 1; _lms_i <= ${#_LMS_DIRS[@]}; _lms_i++ )); do
+            _rm "${_LMS_DIRS[_lms_i]}"
+          done
+          echo "  Done. Re-download models from the LM Studio app."
+        fi
       fi
     fi
   fi

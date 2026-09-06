@@ -1599,27 +1599,61 @@ HOME="$FIX" PATH="$STUBDIR:$SAFE_PATH" STUB_LOG="$STUB_LOG" SCREE_APPLY_DEFAULT=
   || bad "SCREE_APPLY_DEFAULT=true no longer enables apply"
 rm -rf "$FIX"
 
-# 5K, LM Studio .gguf deletion now ROUTES THROUGH _rm (was a `find -delete` bypass): it must be
-#      logged to the run log and honor the ignore list. (a) deleted + recorded; (b) ignored survives.
+# 5K, LM Studio deletion ROUTES THROUGH _rm (was a `find -delete` bypass): it must be logged to the
+#      run log and honor the ignore list. (a) deleted + recorded; (b) ignored survives.
+#      Fixtures use the REAL LM Studio layout, models/<publisher>/<repo>/<files>, and the unit that
+#      gets removed is the repo DIRECTORY: deleting only the weight file used to strand config.json
+#      and tokenizer.json in a directory that then looked empty but was not.
 FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; STUB_LOG="$FIX/stub.log"; make_stubs "$STUBDIR"
-mkdir -p "$FIX/.lmstudio/models/pub"; dd if=/dev/zero of="$FIX/.lmstudio/models/pub/m.gguf" bs=1024 count=64 2>/dev/null
+mkdir -p "$FIX/.lmstudio/models/pub/Llama-3-8B-GGUF"
+dd if=/dev/zero of="$FIX/.lmstudio/models/pub/Llama-3-8B-GGUF/m.gguf" bs=1024 count=64 2>/dev/null
+echo '{}' > "$FIX/.lmstudio/models/pub/Llama-3-8B-GGUF/config.json"
 HOME="$FIX" PATH="$STUBDIR:$SAFE_PATH" STUB_LOG="$STUB_LOG" zsh "$SCRIPT" --models --apply --yes >/dev/null 2>&1
 logf=("$FIX"/.cache/scree/run-*.log(N))
-if [[ ! -e "$FIX/.lmstudio/models/pub/m.gguf" ]] && (( ${#logf} )) && grep -q "m.gguf" "${logf[1]}"; then
-  ok "LM Studio .gguf deleted via _rm and recorded in the run log (no longer a bypass)"
+if [[ ! -e "$FIX/.lmstudio/models/pub/Llama-3-8B-GGUF" ]] && (( ${#logf} )) && grep -q "Llama-3-8B-GGUF" "${logf[1]}"; then
+  ok "LM Studio repo dir deleted via _rm and recorded in the run log (no bypass, no orphaned config)"
 else
-  bad "LM Studio .gguf not routed through _rm (absent from run log) or not deleted"
+  bad "LM Studio repo dir not routed through _rm (absent from run log) or not deleted"
 fi
 rm -rf "$FIX"
-# (b) an ignore-listed .gguf survives, proving the route is now ignore-aware
+# (b) an ignore-listed model survives, proving the route is now ignore-aware
 FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; STUB_LOG="$FIX/stub.log"; make_stubs "$STUBDIR"
-mkdir -p "$FIX/.lmstudio/models/keep" "$FIX/.lmstudio/models/go" "$FIX/.config/scree"
-: > "$FIX/.lmstudio/models/keep/keep.gguf"; : > "$FIX/.lmstudio/models/go/go.gguf"
+mkdir -p "$FIX/.lmstudio/models/keep/Keep-7B-GGUF" "$FIX/.lmstudio/models/go/Go-7B-GGUF" "$FIX/.config/scree"
+: > "$FIX/.lmstudio/models/keep/Keep-7B-GGUF/keep.gguf"; : > "$FIX/.lmstudio/models/go/Go-7B-GGUF/go.gguf"
 print -r -- "$FIX/.lmstudio/models/keep/*" > "$FIX/.config/scree/ignore"
 HOME="$FIX" PATH="$STUBDIR:$SAFE_PATH" STUB_LOG="$STUB_LOG" zsh "$SCRIPT" --models --apply --yes >/dev/null 2>&1
-[[ -e "$FIX/.lmstudio/models/keep/keep.gguf" && ! -e "$FIX/.lmstudio/models/go/go.gguf" ]] \
-  && ok "LM Studio .gguf on the ignore list survives (route is ignore-aware now)" \
-  || bad "ignore list NOT honored for LM Studio .gguf (route still bypasses _rm's ignore check)"
+[[ -e "$FIX/.lmstudio/models/keep/Keep-7B-GGUF/keep.gguf" && ! -e "$FIX/.lmstudio/models/go/Go-7B-GGUF" ]] \
+  && ok "LM Studio model on the ignore list survives (route is ignore-aware now)" \
+  || bad "ignore list NOT honored for LM Studio model (route still bypasses _rm's ignore check)"
+rm -rf "$FIX"
+
+# 5K2, THE MLX REGRESSION. LM Studio models were enumerated by a `*.gguf` glob while the section
+#      header was sized with `du -sh` on the PARENT directory. On an MLX install (safetensors, zero
+#      .gguf) that printed a multi-GB header above a prompt that could not remove one byte, and the
+#      cross-tool duplicate finder saw no LM Studio models at all. Three properties are pinned:
+#      (a) an MLX repo is enumerated, (b) the header total equals the size of what would actually be
+#      deleted - never a du of the parent - and (c) a non-model directory parked under models/ is
+#      left alone by the allowlist guard.
+FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; STUB_LOG="$FIX/stub.log"; make_stubs "$STUBDIR"
+mkdir -p "$FIX/.lmstudio/models/prism/Bonsai-27B-mlx-2bit" "$FIX/.lmstudio/models/junk/notes"
+dd if=/dev/zero of="$FIX/.lmstudio/models/prism/Bonsai-27B-mlx-2bit/model.safetensors" bs=1024 count=3000 2>/dev/null
+echo '{}' > "$FIX/.lmstudio/models/prism/Bonsai-27B-mlx-2bit/config.json"
+# A decoy the allowlist must refuse: a directory under models/ with no weight or config marker,
+# padded large enough that counting it would visibly corrupt the header total.
+dd if=/dev/zero of="$FIX/.lmstudio/models/junk/notes/scratch.txt" bs=1024 count=5000 2>/dev/null
+out=$(HOME="$FIX" PATH="$STUBDIR:$SAFE_PATH" STUB_LOG="$STUB_LOG" zsh "$SCRIPT" --models --dry-run 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
+[[ "$out" == *"Bonsai-27B-mlx-2bit"* ]] \
+  && ok "MLX model (safetensors, zero .gguf) is enumerated (was invisible to the .gguf glob)" \
+  || bad "MLX model still invisible: [$(print -r -- "$out" | grep -i 'lm studio')]"
+[[ "$out" != *"would delete"*"junk/notes"* ]] \
+  && ok "non-model dir under models/ is refused by the allowlist guard (not a delete candidate)" \
+  || bad "allowlist guard let a non-model dir become a delete target"
+# The invariant: header size is summed from the enumerated delete set, so the ~5 MB decoy must NOT
+# appear in it. A `du -sh` of the parent would report ~8 MB and fail this.
+_hdr=$(print -r -- "$out" | sed -n 's/.*LM Studio models (\([^)]*\)).*/\1/p' | head -1)
+[[ "$_hdr" == 2.[0-9]M || "$_hdr" == 3.0M ]] \
+  && ok "header total ($_hdr) is summed from the delete set, excluding the 5M decoy" \
+  || bad "header total ($_hdr) does not match the delete set - size and deletion diverged again"
 rm -rf "$FIX"
 
 # 5L, ignore list migrates from the old ~/.cache location to ~/.config (it is config, not cache).
