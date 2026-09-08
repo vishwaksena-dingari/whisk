@@ -1656,6 +1656,26 @@ _hdr=$(print -r -- "$out" | sed -n 's/.*LM Studio models (\([^)]*\)).*/\1/p' | h
   || bad "header total ($_hdr) does not match the delete set - size and deletion diverged again"
 rm -rf "$FIX"
 
+# 5K3, _rm MUST NOT leak internal variables into its output. _rm takes MULTIPLE targets and loops over
+#      them, so a `local x` written inside that per-target loop re-declares an already-local name from
+#      iteration 2 onward - and zsh answers a bare re-declaration by LISTING the parameter, printing
+#      lines like `_denycheck=/some/path` and `_livedb=''` into the run output. It shipped: a real
+#      --apply run emitted three such lines per deleted path. Output cleanliness is not cosmetic here,
+#      --json parses this stream, and the suite already pins the same defect for the Ollama loop.
+#      One target cannot catch it (the leak starts on the SECOND iteration), so this passes three.
+FIX=$(mktemp -d); : > "$FIX/a"; : > "$FIX/b"; : > "$FIX/c"
+out=$(HOME="$FIX" PATH="$SAFE_PATH" zsh -c '
+  DRY_RUN=false; TRASH_MODE=false; LOGFILE=""; _FREED_KB=0; _TRASHED_KB=0; _CANCELLED=false
+  _OPEN_FILES_SNAPSHOT_FILE=""; _OPEN_FILES_LOADED=false; _IGNORE_PATTERNS=()
+  c_warn(){ printf "%s" "$*"; }; c_dim(){ printf "%s" "$*"; }
+  '"$(_rm_deps_src)"'
+  _rm "$1/a" "$1/b" "$1/c" 2>&1' _ "$FIX")
+_leaks=$(print -r -- "$out" | grep -c '^_[a-z_]*=' )
+(( _leaks == 0 )) \
+  && ok "_rm emits no internal variable listings across a multi-target call (no zsh re-declare leak)" \
+  || bad "_rm leaked $_leaks internal variable line(s): [$(print -r -- "$out" | grep '^_[a-z_]*=' | head -3)]"
+rm -rf "$FIX"
+
 # 5L, ignore list migrates from the old ~/.cache location to ~/.config (it is config, not cache).
 FIX=$(mktemp -d); mkdir -p "$FIX/.cache/scree"; print -r -- "$FIX/keepsafe" > "$FIX/.cache/scree/ignore"
 HOME="$FIX" zsh "$SCRIPT" --list-ignored >/dev/null 2>&1

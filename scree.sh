@@ -1137,6 +1137,13 @@ _rm() {
   fi
   local target
   local -a _todo=()
+  # Declared ONCE, before the loop. _rm takes MULTIPLE targets, so a `local x` sitting inside the
+  # per-target loop re-declares an already-local name on iteration 2+, and zsh answers a bare
+  # re-declaration by LISTING the parameter - printing `_denycheck=/some/path` and `_livedb=''`
+  # straight into the run output. Same defect the Ollama loop above documents; it reappeared here,
+  # in the one function whose output must stay clean because --json parses it.
+  # (Pinned by the no-internal-variable-leak test in test/run.zsh.)
+  local _partial= _denycheck= _livedb=
   for target in "$@"; do
     # Stop deleting the moment an interrupt has been seen. Without this a multi-path _rm call keeps
     # working through its argument list after Ctrl-C, because the signal was delivered to a child.
@@ -1182,7 +1189,6 @@ _rm() {
     # its parent directory was the deletion target - which is how Tier 1 actually deletes. Bounded
     # find, first hit wins, so the cost is one cheap walk per directory candidate.
     if [[ -d "$target" ]]; then
-      local _partial
       _partial=$(find "$target" -maxdepth 8 \( -name '*.crdownload' -o -name '*.download' \
                  -o -name '*.part' -o -name '*.partial' -o -name '*.opdownload' \) -print -quit 2>/dev/null)
       if [[ -n "$_partial" ]]; then
@@ -1231,7 +1237,6 @@ _rm() {
     #   *coreaudio*         - documented elsewhere as causing audio-output loss
     #   pypoetry/virtualenvs- live interpreters every Poetry project points at, not downloads
     #   .ssh / .gnupg       - keys
-    local _denycheck
     for _denycheck in "$target" "${target:P}"; do
     case "$_denycheck" in
       "$HOME"/Library/Keychains|"$HOME"/Library/Keychains/*|\
@@ -1332,7 +1337,6 @@ _rm() {
       # here, immediately before deletion, rather than at discovery: an app can start between the
       # scan and the delete, so an earlier verdict would be stale by exactly the interval that
       # matters.
-      local _livedb
       if _livedb=$(_holds_live_db "$target"); then
         print -r -- "$(c_warn "  ⊘ keeping ${target/#$HOME/~}: a process still has ${_livedb:t:-it} open")" >&2
         continue
