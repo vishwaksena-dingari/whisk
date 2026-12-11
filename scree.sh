@@ -275,6 +275,29 @@ TIER 1: Runs always. Regenerable caches, safe to run anytime (large package-mana
      These are NOT your actual notebooks, your .ipynb files are safe.
      Searched in: ~ (whole home, to depth 10; node_modules/.venv/.git/.cache/Library pruned)
 
+  9b. Apple service caches
+     ~/Library/Caches/GeoServices (Maps tiles), com.apple.AppleMediaServices,
+     com.apple.parsecd (Spotlight suggestions), com.apple.helpd (Help).
+     Each system agent re-fetches on demand.
+
+  9c. Browser disk caches (Chrome, Brave, Edge, Arc, Vivaldi, Opera, Firefox)
+     Only the disk cache under ~/Library/Caches. History, logins, cookies and
+     extensions are never touched. A browser that is running is skipped.
+
+  9d. Google updater download cache
+     ~/Library/Application Support/Google/GoogleUpdater/crx_cache and *.log.old:
+     update payloads already applied (often ~750 MB).
+
+  9e. Clang module cache (var/folders/C/clang/ModuleCache)
+     Rebuilt on the next compile. Skipped while clang or clangd runs.
+
+  9f. Shell completion dumps (~/.zcompdump*) and npm debug logs (~/.npm/_logs)
+
+  9g. App logs older than 7 days (*.log in ~/Library/Logs and Application Support/*/Logs)
+     AI coding tools and editors (Claude, Codex, Cursor, Antigravity, VS Code, Windsurf,
+     OpenCode) are excluded here: --scan lists their folders and asks per tool.
+     Those prompts need a typed "y": --yes does not answer them.
+
  10. Old installers (.dmg/.pkg/.iso/.xip, >30 days old, >50 MB)
      Scanned in ~/Downloads, ~/Desktop, ~/Documents, the Homebrew download cache and
      Mail's attachment store - installers accumulate wherever they were saved, not only
@@ -881,7 +904,11 @@ _COLLECT=false
 # ── Shared helpers ──────────────────────────────────────
 # Prompts y/N only when stdin is a terminal; defaults to N otherwise.
 # Priority: --dry-run (show all, delete nothing) → --yes (confirm all) → TTY → skip.
-_ask() {  # $1=question, $2=optional path for always-skip check
+# AI coding tools and editors. Their data is only ever removed after an explicit interactive "y":
+# Tier 1 skips their logs, and _ask's "strict" mode makes --yes not count as that answer.
+_is_ai_tool() { [[ "${(L)1}" == *(claude|codex|cursor|antigravity|code|windsurf|opencode)* ]] }
+
+_ask() {  # $1=question, $2=optional path for always-skip check, $3="strict" = --yes does not answer
   local _sp="${${2:-}%/}"                                      # strip trailing slash for consistent matching
   local _ign="$_IGNORE_FILE"
   # Check ignore list, always announce the skip so nothing is hidden from the user.
@@ -894,7 +921,7 @@ _ask() {  # $1=question, $2=optional path for always-skip check
   if $DRY_RUN; then
     echo "$1 [y/N] → y (dry-run: showing all)"
     return 0
-  elif $ASSUME_YES; then
+  elif $ASSUME_YES && [[ "${3:-}" != strict ]]; then
     echo "$1 [y/N] → y (--yes)"
     return 0
   elif [[ -t 0 ]]; then
@@ -2406,6 +2433,64 @@ find ~ -maxdepth 10 \
   -name ".ipynb_checkpoints" -type d -print \
   2>/dev/null | while IFS= read -r d; do _rm "$d"; done
 
+echo "$(c_step "Clearing Apple service caches (Maps tiles, Media Services, Spotlight suggestions, Help)...")"
+# Pure caches of system agents (geod, amsengagementd, parsecd, helpd). Each agent re-fetches on
+# demand. Named individually, not a com.apple.* glob: some com.apple caches hold state agents expect.
+_rm ~/Library/Caches/GeoServices ~/Library/Caches/com.apple.AppleMediaServices \
+    ~/Library/Caches/com.apple.parsecd ~/Library/Caches/com.apple.helpd
+
+echo "$(c_step "Clearing browser disk caches (only browsers that are not running)...")"
+# The disk cache under ~/Library/Caches is not profile data: history, logins, cookies and extensions
+# live in Application Support and are never touched. A RUNNING browser holds the cache open and can
+# corrupt its index if it vanishes underneath it, so each browser is skipped while its process lives.
+_browser_cache() {  # $1 = process name ; rest = cache paths
+  local _proc="$1"; shift
+  local _p _any=false
+  for _p in "$@"; do [[ -e "$_p" ]] && _any=true; done
+  $_any || return 0
+  if pgrep -x "$_proc" >/dev/null 2>&1; then
+    echo "$(c_dim "  ⊘ $_proc is running, cache kept (quit it to clear)")"
+    return 0
+  fi
+  _rm "$@"
+}
+_browser_cache "Google Chrome"  ~/Library/Caches/Google/Chrome
+_browser_cache "Brave Browser"  ~/Library/Caches/BraveSoftware/Brave-Browser
+_browser_cache "Microsoft Edge" ~/"Library/Caches/Microsoft Edge"
+_browser_cache "Arc"            ~/Library/Caches/company.thebrowser.Browser
+_browser_cache "Vivaldi"        ~/Library/Caches/Vivaldi
+_browser_cache "Opera"          ~/Library/Caches/com.operasoftware.Opera
+_browser_cache "firefox"        ~/Library/Caches/Firefox/Profiles/*/cache2(N)
+
+echo "$(c_step "Clearing Google updater download cache...")"
+# Update payloads the updater already applied (often ~750 MB, one per pending Chrome update).
+# The updater re-downloads only if an update is still pending.
+_rm ~/"Library/Application Support/Google/GoogleUpdater/crx_cache" \
+    ~/"Library/Application Support/Google/GoogleUpdater/"*.log.old(N)
+
+echo "$(c_step "Clearing Clang module cache (skipped while clang/clangd runs)...")"
+# Prebuilt module files clang rebuilds on the next compile. A live compiler or language server holds
+# them open, so leave it alone while either runs.
+if pgrep -x clang >/dev/null 2>&1 || pgrep -x clangd >/dev/null 2>&1; then
+  echo "$(c_dim "  ⊘ clang/clangd is running, module cache kept")"
+else
+  _rm "${BASE}/C/clang/ModuleCache"
+fi
+
+echo "$(c_step "Clearing shell completion dumps and npm debug logs...")"
+# .zcompdump is rebuilt by compinit on the next shell start; npm writes one debug log per failed command.
+_rm ~/.zcompdump*(N) ~/.npm/_logs
+
+echo "$(c_step "Clearing app logs older than 7 days (AI tools and editors excluded: --scan asks)...")"
+# Only *.log files, only older than 7 days, so a log an app is writing right now is never touched.
+# AI coding tools and editors are excluded here on purpose: their logs are offered in --scan with a
+# per-folder prompt instead of being removed silently.
+local _lf
+for _lf in ~/Library/Logs/**/*.log(N.m+7) ~/"Library/Application Support"/*/[Ll]ogs/**/*.log(N.m+7); do
+  _is_ai_tool "${_lf#$HOME/Library/}" && continue
+  _rm "$_lf"
+done
+
 echo "$(c_step "Removing old installers (Downloads, Desktop, Documents, Homebrew cache, Mail) (>30 days, >50 MB)...")"
 # Unambiguous macOS installer containers only. .zip is deliberately EXCLUDED: a large old zip in
 # Downloads is just as likely to be someone's data as an installer, and this tier deletes without a
@@ -3516,14 +3601,23 @@ if $SCAN; then
     for p in $existing; do
       printf "      cache  %-7s %s\n" "$(du -sh "$p" 2>/dev/null | cut -f1)" "${p/#$HOME/~}"
     done
-    if _ask "        Delete ${label} regenerable caches?" "${existing[1]}"; then
+    if _ask "        Delete ${label} regenerable caches?" "${existing[1]}" "$(_is_ai_tool "$label" && echo strict)"; then
       for p in $existing; do _rm "$p"; done
     fi
   }
   _ai_clean "ComfyUI"        ~/ComfyUI/temp ~/comfyui/temp -- ~/ComfyUI/models ~/ComfyUI/output ~/comfyui/models ~/comfyui/output
   _ai_clean "Automatic1111"  ~/stable-diffusion-webui/tmp -- ~/stable-diffusion-webui/models ~/stable-diffusion-webui/outputs
-  _ai_clean "Claude Code"    ~/.cache/claude-cli-nodejs -- ~/.claude
-  _ai_clean "Codex"          ~/.cache/codex-runtimes -- ~/.codex
+  # AI coding tools and editors: caches and logs are offered here, one prompt per tool listing every
+  # folder and size, and never removed by the Tier 1 batch (which excludes their logs on purpose).
+  _ai_clean "Claude Code"    ~/.cache/claude-cli-nodejs ~/Library/Caches/claude-cli-nodejs -- ~/.claude
+  _ai_clean "Claude desktop logs" ~/Library/Logs/Claude ~/"Library/Application Support/Claude/logs"
+  _ai_clean "Codex"          ~/.cache/codex-runtimes ~/.codex/cache ~/.codex/.tmp ~/.codex/log \
+    ~/Library/Logs/com.openai.codex -- ~/.codex/sessions ~/.codex/archived_sessions ~/.codex/memories
+  _ai_clean "Cursor logs"    ~/Library/Caches/cursor-compile-cache ~/"Library/Application Support/Cursor/logs"
+  _ai_clean "Antigravity logs" ~/"Library/Application Support/Antigravity/logs"
+  _ai_clean "VS Code logs"   ~/"Library/Application Support/Code/logs"
+  _ai_clean "Windsurf logs"  ~/"Library/Application Support/Windsurf/logs"
+  _ai_clean "OpenCode"       ~/.cache/opencode
   _ai_clean "n8n"            ~/.cache/n8n ~/.n8n/cache -- ~/.n8n/database.sqlite
   _ai_clean "openclaw"       ~/.cache/openclaw -- ~/.openclaw
   # MATLAB: clean only the stale residue (logs, crash dumps, download caches). The ServiceHost
@@ -3572,7 +3666,7 @@ if $SCAN; then
         continue
       fi
       printf "  ▸ %-26s %6dM  (Electron app cache, regenerates on launch)\n" "$_name" "$(( _akb / 1024 ))"
-      _ask "        Delete ${_name} app cache?" "${_app}" && { for _t in $_targets; do _rm "$_t"; done; }
+      _ask "        Delete ${_name} app cache?" "${_app}" "$(_is_ai_tool "$_name" && echo strict)" && { for _t in $_targets; do _rm "$_t"; done; }
     done
   fi
   # Saved window state, app-agnostic, regenerated on next launch

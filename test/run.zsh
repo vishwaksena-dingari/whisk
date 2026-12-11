@@ -313,6 +313,36 @@ grep -q -- "-C $FIX/Developer/skip gc"  "$LOG" && bad "--deep gc ran on an IGNOR
                                                || ok "--deep gc skips a repo on the ignore list"
 rm -rf "$FIX"
 
+# 5i3, Tier 1 gap cleaners (Apple service caches, browser disk caches, Google updater payloads,
+#       completion dumps, npm logs, old app logs) and the AI-tool rule: their logs are never in the
+#       Tier 1 batch, and their --scan prompts are "strict", so --yes alone deletes nothing of theirs.
+FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"
+make_stubs "$STUBDIR"
+PGSTUB="$FIX/.pgstub"; mkdir -p "$PGSTUB"
+printf '#!/bin/sh\n[ "$2" = "Brave Browser" ]\n' > "$PGSTUB/pgrep"; chmod +x "$PGSTUB/pgrep"   # only Brave "runs"
+_L="$FIX/Library"; _AS="$_L/Application Support"
+for _f in "$_L/Caches/GeoServices/t" "$_L/Caches/com.apple.parsecd/t" "$_L/Caches/Vivaldi/t" \
+          "$_L/Caches/BraveSoftware/Brave-Browser/t" "$_AS/BraveSoftware/Brave-Browser/Default/History" \
+          "$_AS/Google/GoogleUpdater/crx_cache/payload" "$_AS/Google/GoogleUpdater/updater.log.old" \
+          "$FIX/.zcompdump" "$FIX/.npm/_logs/debug.log" "$_L/Logs/Zoom/old.log" "$_L/Logs/Zoom/new.log" \
+          "$_L/Logs/Claude/old.log" "$_AS/Cursor/logs/old.log" "$_L/Caches/claude-cli-nodejs/t" \
+          "$FIX/.cache/claude-cli-nodejs/t" "$FIX/ComfyUI/temp/t"; do
+  mkdir -p "${_f:h}"; print x > "$_f"
+done
+touch -t 202601010000 "$_L/Logs/Zoom/old.log" "$_L/Logs/Claude/old.log" "$_AS/Cursor/logs/old.log"
+HOME="$FIX" STUB_LOG="$LOG" PATH="$PGSTUB:$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --apply --yes --scan </dev/null >/dev/null 2>&1
+for _g in "$_L/Caches/GeoServices" "$_L/Caches/com.apple.parsecd" "$_L/Caches/Vivaldi" \
+          "$_AS/Google/GoogleUpdater/crx_cache" "$_AS/Google/GoogleUpdater/updater.log.old" \
+          "$FIX/.zcompdump" "$FIX/.npm/_logs" "$_L/Logs/Zoom/old.log" "$FIX/ComfyUI/temp"; do
+  [[ ! -e "$_g" ]] && ok "gap cleaner removed ${_g#$FIX/}" || bad "gap cleaner left ${_g#$FIX/}"
+done
+for _k in "$_L/Caches/BraveSoftware/Brave-Browser/t" "$_AS/BraveSoftware/Brave-Browser/Default/History" \
+          "$_L/Logs/Zoom/new.log" "$_L/Logs/Claude/old.log" "$_AS/Cursor/logs/old.log" \
+          "$_L/Caches/claude-cli-nodejs/t" "$FIX/.cache/claude-cli-nodejs/t"; do
+  [[ -e "$_k" ]] && ok "kept ${_k#$FIX/}" || bad "DELETED ${_k#$FIX/} (running browser / profile / recent log / AI tool)"
+done
+rm -rf "$FIX"
+
 # 5j, THE SAFETY INVARIANT: dry-run / preview COMPUTES the preview but NEVER executes
 #       a destructive command, even sudo-level ones (tmutil snapshot deletion).
 FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"

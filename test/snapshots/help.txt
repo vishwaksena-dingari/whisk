@@ -165,6 +165,29 @@ TIER 1: Runs always. Regenerable caches, safe to run anytime (large package-mana
      These are NOT your actual notebooks, your .ipynb files are safe.
      Searched in: ~ (whole home, to depth 10; node_modules/.venv/.git/.cache/Library pruned)
 
+  9b. Apple service caches
+     ~/Library/Caches/GeoServices (Maps tiles), com.apple.AppleMediaServices,
+     com.apple.parsecd (Spotlight suggestions), com.apple.helpd (Help).
+     Each system agent re-fetches on demand.
+
+  9c. Browser disk caches (Chrome, Brave, Edge, Arc, Vivaldi, Opera, Firefox)
+     Only the disk cache under ~/Library/Caches. History, logins, cookies and
+     extensions are never touched. A browser that is running is skipped.
+
+  9d. Google updater download cache
+     ~/Library/Application Support/Google/GoogleUpdater/crx_cache and *.log.old:
+     update payloads already applied (often ~750 MB).
+
+  9e. Clang module cache (var/folders/C/clang/ModuleCache)
+     Rebuilt on the next compile. Skipped while clang or clangd runs.
+
+  9f. Shell completion dumps (~/.zcompdump*) and npm debug logs (~/.npm/_logs)
+
+  9g. App logs older than 7 days (*.log in ~/Library/Logs and Application Support/*/Logs)
+     AI coding tools and editors (Claude, Codex, Cursor, Antigravity, VS Code, Windsurf,
+     OpenCode) are excluded here: --scan lists their folders and asks per tool.
+     Those prompts need a typed "y": --yes does not answer them.
+
  10. Old installers (.dmg/.pkg/.iso/.xip, >30 days old, >50 MB)
      Scanned in ~/Downloads, ~/Desktop, ~/Documents, the Homebrew download cache and
      Mail's attachment store - installers accumulate wherever they were saved, not only
