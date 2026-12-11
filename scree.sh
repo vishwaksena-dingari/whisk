@@ -2681,6 +2681,12 @@ if $DEEP; then
       -name ".git" -type d -print 2>/dev/null \
       | while IFS= read -r gitdir; do
           repo="${gitdir%/.git}"
+          # gc rewrites packs and prunes objects, so an "always skip" repo must be honored here too,
+          # same as _rm. Check the repo and its .git dir (an entry may name either).
+          if (( ${#_IGNORE_PATTERNS[@]} )) && { _is_ignored "$repo" || _is_ignored "$gitdir"; }; then
+            echo "$(c_dim "  ⊘ ignored: ${repo/#$HOME/~}")"
+            continue
+          fi
           size_kb=$(du -sk "$gitdir" 2>/dev/null | cut -f1)
           if (( size_kb > 102400 )); then
             echo "  gc: $repo ($(( size_kb / 1024 )) MB)"

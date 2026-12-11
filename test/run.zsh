@@ -295,6 +295,24 @@ grep -q -- "docker system prune -f"      "$LOG" && ok "--deep --apply runs 'dock
 grep -q -- "docker builder prune -af"    "$LOG" && ok "--deep --apply runs 'docker builder prune -af'" || bad "--apply did NOT run docker builder prune"
 rm -rf "$FIX"
 
+# 5i2, --deep git gc honors the ignore list. The gc loop used to walk every large repo and gc it
+#       even when the user had marked that repo "always skip", unlike _rm which always checked.
+FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"
+make_stubs "$STUBDIR"
+for _r in keep skip; do
+  mkdir -p "$FIX/Developer/$_r/.git"
+  dd if=/dev/zero of="$FIX/Developer/$_r/.git/pack" bs=1m count=101 2>/dev/null   # > 100 MB gc threshold
+done
+mkdir -p "$FIX/.config/scree"
+printf '%s\n' "$FIX/Developer/skip" > "$FIX/.config/scree/ignore"
+HOME="$FIX" STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --deep --apply --yes >/dev/null 2>&1
+[[ -f "$LOG" ]] || : > "$LOG"
+grep -q -- "-C $FIX/Developer/keep gc"  "$LOG" && ok "--deep gc runs on a large repo that is not ignored" \
+                                               || bad "--deep gc did NOT run on a non-ignored large repo"
+grep -q -- "-C $FIX/Developer/skip gc"  "$LOG" && bad "--deep gc ran on an IGNORED repo" \
+                                               || ok "--deep gc skips a repo on the ignore list"
+rm -rf "$FIX"
+
 # 5j, THE SAFETY INVARIANT: dry-run / preview COMPUTES the preview but NEVER executes
 #       a destructive command, even sudo-level ones (tmutil snapshot deletion).
 FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"
