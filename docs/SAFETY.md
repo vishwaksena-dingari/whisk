@@ -9,8 +9,10 @@ the single guard that enforces them, and the test suite that proves they hold.
    only thing that enables deletion is the explicit `--apply` flag.
 2. **`--dry-run` always wins.** If both `--apply` and `--dry-run` are present (or
    `WHISK_APPLY_DEFAULT=true` is set), preview wins, you can always force a safe run.
-3. **Refuses to run as root.** Running under `sudo` exits immediately. whisk can therefore never
-   modify system-owned files; it operates only within your user account.
+3. **Refuses to run as root.** Running under `sudo` exits immediately. The only privileged steps
+   are Time Machine snapshot pruning (`sudo tmutil`, `--apply` only) and the `--deep` sweep of your
+   own user's Apple cache dir (`sudo rm`, guarded to `/private/var/folders`); each asks for your
+   password. Listing snapshots in a preview needs no sudo.
 4. **Deletion is irreversible by default.** Removal is a real `rm -rf`, not a move to the Trash.
    There is no undo. This is *why* preview-first is the default: read the preview, then apply.
    The one exception is opt-in: `--trash` moves deletions to `~/.Trash` so they can be restored.
@@ -22,7 +24,7 @@ the single guard that enforces them, and the test suite that proves they hold.
    artifacts, and downloadable assets are eligible for deletion.
 6. **Everything `_rm` removes is logged.** Under `--apply`, each path `_rm` deletes and its size is
    appended to `~/.cache/whisk/run-<timestamp>.log`. (The few deletions that bypass `_rm`, namely
-   `--deep`'s `sudo` system-cache sweep, `--models`' `ollama rm`, interactive `--scan`'s native
+   `--deep`'s `sudo` system-cache sweep, `--models`' `ollama rm`, tools' own collectors (package-manager cleanups, `docker ... prune`, `nix-collect-garbage`), interactive `--scan`'s native
    env-manager uninstallers, and `--uninstall`/`--purge` removing whisk's own footprint, are not in
    this log.)
 
@@ -62,7 +64,7 @@ the single guard that enforces them, and the test suite that proves they hold.
 Nearly every path whisk removes goes through one function, `_rm`, the central chokepoint that
 applies the whitelist so no individual cleanup rule has to. A few audited deletions delete outside it,
 all `--apply`-gated: `--deep`'s root-owned system-cache sweep (`sudo rm`, which can't run through the
-user-space guard), `--models`' `ollama rm`, interactive
+user-space guard), `--models`' `ollama rm`, tools' own collectors (package-manager cleanups, `docker ... prune`, `nix-collect-garbage`), interactive
 `--scan` (both the per-entry prompts and `--pick`) handing an environment to its native manager
 (conda/uv/sdkmanager/cargo, falling back to `_rm`), a trivial `rmdir` of emptied parent dirs, and
 `--uninstall`/`--purge` removing whisk's own footprint (a fixed set of `$HOME`-relative paths,

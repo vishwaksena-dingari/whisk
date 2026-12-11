@@ -1,0 +1,18 @@
+name: Cache or tool to support
+description: Suggest a regenerable cache, tool, or model store whisk should handle
+labels: [enhancement]
+body:
+  - type: input
+    id: path
+    attributes:
+      label: Path
+      placeholder: ~/Library/Caches/some-tool
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it is safe to delete
+      description: What recreates it, and what is lost (if anything) until it is rebuilt.
+    validations:
+      required: true

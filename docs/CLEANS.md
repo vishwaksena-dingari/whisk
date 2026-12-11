@@ -21,7 +21,16 @@ Zero-consequence, regenerable junk:
 - **Language tool caches**: node-gyp, npx binary cache, Node compile cache, fontconfig, CPAN,
   Selenium drivers, Gradle, Maven (`~/.m2/repository`), NuGet, Go module cache, Cargo download caches.
 - **Jupyter** `.ipynb_checkpoints` (not your notebooks).
-- **Old installer DMGs** in `~/Downloads` (only > 30 days old **and** > 50 MB; shown before deleting).
+- **Apple service caches**: Maps tiles (`GeoServices`), Media Services, Spotlight suggestions (`parsecd`), Help.
+- **Browser disk caches** (Chrome, Brave, Edge, Arc, Vivaldi, Opera, Firefox) under `~/Library/Caches`,
+  skipped for any browser that is running. Profiles (history, logins, cookies, extensions) are never touched.
+- **Google updater payloads** (`GoogleUpdater/crx_cache`, `*.log.old`).
+- **Clang module cache** (skipped while clang or clangd runs), `~/.zcompdump*`, npm debug logs.
+- **App logs older than 7 days** (`*.log` in `~/Library/Logs` and `Application Support/*/Logs`). AI coding
+  tools and editors are excluded; `--scan` lists their logs and caches and asks per tool, and `--yes` does
+  not answer those prompts.
+- **Old installers** (`.dmg`, `.pkg`, `.iso`, `.xip`) in `~/Downloads`, `~/Desktop`, `~/Documents`, the
+  Homebrew download cache and Mail attachments (only > 30 days old **and** > 50 MB; shown before deleting).
 - **Trash** and old iOS device crash logs.
 - **Time Machine local snapshots**: all but the newest (kept as a safety net). Requires sudo.
 
@@ -63,7 +72,7 @@ These are surfaced with their size so you can decide. whisk never removes them u
 Per-tool prompts: each tool lists its models with sizes, then asks once before clearing that tool's
 set (weights are user data, never auto-deleted or swept by Tier 1 / `--scan`):
 
-- **Ollama** models (via `ollama rm`), **LM Studio** `.gguf` files, **HuggingFace** cache,
+- **Ollama** models (via `ollama rm`), **LM Studio** model folders (GGUF or MLX), **HuggingFace** cache,
   **NLTK** corpora, **PyTorch** hub cache.
 
 See [MODELS.md](MODELS.md) for how the cross-tool duplicate inventory (`--report` / `--json`)

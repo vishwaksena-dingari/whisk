@@ -49,7 +49,8 @@ whisk runs `rm`, so here is what it guarantees before you run anything.
   to actually delete.
 - `--apply` is the only thing that enables deletion. No other flag deletes without it, and `--dry-run`
   forces preview even when `--apply` is also present.
-- It refuses to run as root, so it can't touch system-owned files.
+- It refuses to run as root. The only privileged steps are Time Machine snapshot pruning (`sudo tmutil`)
+  and the `--deep` Apple-cache sweep of your own user's cache dir; each asks for your password.
 - The delete primitive only removes paths under `$HOME`, `/var/folders`, or `/tmp`. Anything outside
   those roots is refused, even if `$TMPDIR` is mis-set, and bare `/` and `$HOME` themselves are always
   refused.
@@ -349,6 +350,8 @@ Set via environment variables, for example in `~/.zshrc`:
 | `WHISK_PM_TIMEOUT` | `120` | Seconds before a single external package-manager cleanup (brew/npm/yarn/trunk/…) is timed out and skipped, so one hung tool can't freeze the run. |
 | `WHISK_HELD_OPEN_MIN_GB` | `5` | Per-process floor before whisk reports a process holding deleted-but-open files. Raise it if your machine legitimately holds more (Docker, a local database, a long-lived browser). |
 | `WHISK_VM_IMAGE_MIN_MB` | `500` | Minimum size (MB) for a VM/container disk image to be listed in `--report`. Report-only; these are never deleted. Exposed mainly so the code path is reachable in tests. |
+| `WHISK_SWEEP_TIMEOUT` | `45` | Seconds `--report`'s cache-ranking sweep may take per root before it is abandoned; the section is shortened rather than wrong. |
+| `WHISK_EXTRA_SCAN_DIRS` | unset | Extra project roots for the `--deep` git gc step, colon-separated like `PATH` (e.g. `~/work:~/code`). |
 | `WHISK_SIZE_TIMEOUT` | `20` | Seconds any single directory-size measurement may take before it is abandoned. The deletion still proceeds; only the reported figure is lost, shown as `unknown`. Stops one stalled tree (a dead network mount, a runaway cache) from holding the whole run. |
 | `WHISK_XCODE_DEVICESUPPORT_KEEP` | `2` | How many iOS/watchOS/tvOS device-support versions to keep. Each is 1-3 GB of debug symbols, re-copied off the device on next connect. Ordered by mtime, not version string. |
 | `WHISK_DEBUG` | unset | Set to any value to trace skipped paths on stderr: globs that matched nothing, guards that fired, ignore-list hits. Preview output only shows what *would* be deleted, so it cannot answer "why didn't it take X?". |

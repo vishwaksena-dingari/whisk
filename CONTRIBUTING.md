@@ -6,7 +6,7 @@ Thanks for your interest! `whisk` is a single auditable zsh script, small, safe,
 
 1. **Preview by default.** Nothing deletes without `--apply`. Every new cleanup path must go
    through the `_rm` helper (which is preview-aware and guards `$HOME` / `/`). A few existing
-   deletions are audited exceptions (the `--deep` `sudo` system-cache sweep, `--models`' `ollama rm`,
+   deletions are audited exceptions (the `--deep` `sudo` system-cache sweep, `--models`' `ollama rm`, tools' own collectors (package-manager cleanups, `docker ... prune`, `nix-collect-garbage`),
    the `--scan --pick` native env-manager uninstallers, and `--uninstall`/`--purge` removing whisk's
    own footprint); do not add a new cleanup-path deleter outside `_rm`.
 2. **Only regenerable data.** We delete caches, build artifacts, re-downloadable framework/model
@@ -16,7 +16,7 @@ Thanks for your interest! `whisk` is a single auditable zsh script, small, safe,
 3. **Machine-agnostic.** No hardcoded usernames, personal paths, or personal app bundle IDs.
    Drive everything off existence checks. CI rejects `/Users/<name>` paths.
 4. **Stay in the niche.** `whisk` is for ML/dev Macs. We are *not* adding Photos/Mail/iOS-backup
-   cleanup, that's CleanMyMac's lane and a different trust model.
+   cleanup: general-purpose Mac cleaners own that, under a different trust model.
 5. **Explain why it's safe.** Every item in `--help` says what it is, why it's safe to remove, and
    how it regenerates. New features must document this.
 

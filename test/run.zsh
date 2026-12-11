@@ -343,6 +343,17 @@ for _k in "$_L/Caches/BraveSoftware/Brave-Browser/t" "$_AS/BraveSoftware/Brave-B
 done
 rm -rf "$FIX"
 
+# 5i4, --deep editor caches/logs are AI-tool data: listed, then a strict prompt. --yes alone, with no
+#       terminal to type "y", must leave them in place.
+FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"
+make_stubs "$STUBDIR"
+for _e in Code Cursor Antigravity; do mkdir -p "$FIX/Library/Application Support/$_e/logs"; print x > "$FIX/Library/Application Support/$_e/logs/a.log"; done
+HOME="$FIX" STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --deep --apply --yes </dev/null >/dev/null 2>&1
+_kept=0; for _e in Code Cursor Antigravity; do [[ -f "$FIX/Library/Application Support/$_e/logs/a.log" ]] && (( ++_kept )); done
+(( _kept == 3 )) && ok "--deep --yes keeps editor caches/logs (strict prompt needs a typed y)" \
+                 || bad "--deep --yes deleted editor data without a typed y ($_kept/3 kept)"
+rm -rf "$FIX"
+
 # 5j, THE SAFETY INVARIANT: dry-run / preview COMPUTES the preview but NEVER executes
 #       a destructive command, even sudo-level ones (tmutil snapshot deletion).
 FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"

@@ -16,7 +16,8 @@ USAGE   (preview-by-default: NOTHING is deleted without --apply)
 FLAGS
   --apply         actually delete (default is preview-only)
   --dry-run       force preview, overrides --apply and WHISK_APPLY_DEFAULT
-  --yes / -y      auto-confirm every prompt (combine with --apply; use with care)
+  --yes / -y      auto-confirm prompts (combine with --apply; use with care). AI-tool and
+                  editor prompts still need a typed "y".
   --pick          interactive fzf picker for --scan candidates: ONE picker per category, biggest first
                   (implies --scan; needs fzf + --apply). Interactive-only: runs JUST the pickers, not
                   the Tier 1 auto-sweep. In each category: TAB mark, Ctrl-A all, Ctrl-D none, Enter to
@@ -41,22 +42,23 @@ FLAGS
   --version / -V       print version and exit
 
 ENVIRONMENT
-  Every knob is an environment variable; there are no config files. Numeric ones must be bare
+  Every setting is an environment variable; there are no config files. Numeric ones must be bare
   integers (a non-numeric value is reported on stderr and the default is used instead).
-    WHISK_APPLY_DEFAULT       false  'true' makes --apply the default (--dry-run still wins)
-    WHISK_IGNORE_ENABLED      true   'false' disables the always-skip list entirely
-    CACHE_MIN_MB                100    minimum size (MB) for a cache dir to be listed
-    WHISK_PM_TIMEOUT          120    seconds before one hung package-manager cleanup is skipped
-    WHISK_HELD_OPEN_MIN_GB    5      per-process floor (GB) for the held-open-files warning
-    WHISK_VM_IMAGE_MIN_MB     500    minimum size (MB) for a VM/container disk image to be listed
-    WHISK_SIZE_TIMEOUT        20     seconds before one directory-size probe is abandoned
-    WHISK_SWEEP_TIMEOUT       45     seconds before --report's cache-ranking sweep is abandoned
-    WHISK_XCODE_DEVICESUPPORT_KEEP 2  iOS device-support versions to keep (1-3 GB each)
-    WHISK_DEBUG               unset  set to any value to trace skipped paths on stderr
-    WHISK_SIZE_TIMEOUT        20     seconds before one directory-size probe is abandoned
-    NO_COLOR / CLICOLOR_FORCE   unset  disable / force terminal color
-    XDG_CACHE_HOME              ~/.cache   holds run logs + --snapshot archives
-    XDG_CONFIG_HOME             ~/.config  holds the ignore list
+  Old SCREE_* names still work when the WHISK_* one is unset.
+    WHISK_APPLY_DEFAULT            false      'true' makes --apply the default (--dry-run still wins)
+    WHISK_IGNORE_ENABLED           true       'false' disables the always-skip list entirely
+    WHISK_EXTRA_SCAN_DIRS          unset      extra roots for --deep git gc, colon-separated
+    CACHE_MIN_MB                   100        minimum size (MB) for a cache dir to be listed
+    WHISK_PM_TIMEOUT               120        seconds before one hung package-manager cleanup is skipped
+    WHISK_HELD_OPEN_MIN_GB         5          per-process floor (GB) for the held-open-files warning
+    WHISK_VM_IMAGE_MIN_MB          500        minimum size (MB) for a VM/container disk image to be listed
+    WHISK_SIZE_TIMEOUT             20         seconds before one directory-size probe is abandoned
+    WHISK_SWEEP_TIMEOUT            45         seconds before --report's cache-ranking sweep is abandoned
+    WHISK_XCODE_DEVICESUPPORT_KEEP 2          iOS device-support versions to keep (1-3 GB each)
+    WHISK_DEBUG                    unset      set to any value to trace skipped paths on stderr
+    NO_COLOR / CLICOLOR_FORCE      unset      disable / force terminal color
+    XDG_CACHE_HOME                 ~/.cache   holds run logs + --snapshot archives
+    XDG_CONFIG_HOME                ~/.config  holds the ignore list
   e.g.  WHISK_HELD_OPEN_MIN_GB=20 whisk --report
 
 Flags combine in any order. Without --apply, every run is a safe preview.
@@ -221,10 +223,9 @@ TIER 2: Only with --deep. There is a real cost after deletion.
      Expect the system to feel sluggish for 10-30 minutes after.
      On subsequent runs, the system feels normal again.
 
-  2. Clang module cache (var/folders/C/clang)
-     Clang pre-compiles headers to speed up C/C++/Swift/Objective-C
-     builds. Clearing this means the first compile after is noticeably
-     slower. Subsequent builds are fast again.
+  2. Rest of the Clang cache (var/folders/C/clang)
+     Its ModuleCache is already cleared by Tier 1 (rebuilt on the next
+     compile). --deep removes the whole directory.
 
   3. Python bytecode cache (var/folders/C/org.python.python)
      Python compiles .py files to .pyc bytecode the first time they
@@ -280,12 +281,13 @@ TIER 2: Only with --deep. There is a real cost after deletion.
        xcrun simctl runtime delete all    # removes ALL, re-downloaded on demand
      No-op if Xcode / xcrun is not installed.
 
- 10b. VSCode + Cursor Application Support caches
+ 10b. VS Code, Cursor and Antigravity caches and logs (ASKS per editor)
      CachedExtensionVSIXs/ → downloaded extension packages
      CachedData/           → compiled extension JS
      Cache/                → Chromium renderer cache
      logs/ + Crashpad/     → diagnostic logs and crash reports
-     All regenerate on next launch. User/ and WebStorage/ are NOT touched.
+     Lists each editor's folders and sizes, then asks. --yes does not answer
+     this prompt. User/ and WebStorage/ are NOT touched.
 
  10c. Discord Application Support cache
      ~/Library/Application Support/Discord/Cache, Electron media cache.
@@ -302,13 +304,28 @@ TIER 2: Only with --deep. There is a real cost after deletion.
      Removal: sdkmanager --uninstall or Android Studio SDK Manager.
      Use --scan to interactively remove per API level.
 
+ 10f. More toolchain caches
+     Bazel, Zig, SwiftPM, JS bundlers, Poetry and Expo caches. Re-downloaded
+     or rebuilt on the next build.
+
+ 10g. Xcode iOS DeviceSupport (keeps the newest WHISK_XCODE_DEVICESUPPORT_KEEP)
+     1-3 GB per iOS version; Xcode re-copies it when that device reconnects.
+
+ 10h. Superseded CLI versions (~/.local/share/<tool>/versions)
+     Keeps the version currently on $PATH. AI coding tools (e.g. Claude Code)
+     ask first, and --yes does not answer that prompt.
+
+ 10i. Nix garbage collection (only if nix is installed)
+     Runs 'nix-collect-garbage --delete-older-than 30d': nix's own collector
+     removes store paths no generation newer than 30 days uses.
+
  11. Git repository GC (repos with .git > 100 MB)
      Runs 'git gc --prune=2.weeks.ago' inside each large repo.
      Compresses loose objects, optimizes pack files, removes stale
      refs. Unreachable objects (e.g. from recent git reset --hard) are
      preserved for 2 weeks, the same as git's own default.
      No loss of reachable commits. Typically 30s-2 min per repo.
-     Roots: $GIT_GC_ROOTS (configurable in USER CONFIG at top of script).
+     Roots: ~/Documents ~/src ~/Desktop ~/Developer, plus WHISK_EXTRA_SCAN_DIRS.
 
  12. Last Time Machine snapshot
      Removes the final local snapshot that Tier 1 preserved.
@@ -539,7 +556,7 @@ SCAN (--scan): Crawls your project tree. Per-entry prompts.
   • Free space is measured before and after; shown at the end
   • --dry-run works with any flag combo, shows what would be
     deleted without touching any files
-  • --yes / -y auto-confirms every prompt, run --yes --dry-run
+  • --yes / -y auto-confirms prompts (not AI-tool/editor ones), run --yes --dry-run
     first to review what will be deleted before committing
   • --report is read-only: ranks your biggest dirs + flags which are
     regenerable caches (and which flag clears each), a per-editor table

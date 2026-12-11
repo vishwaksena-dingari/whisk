@@ -25,7 +25,7 @@ A *logical* model (say, Llama-3-8B-Instruct) becomes *physical* copies scattered
 flowchart TD
     Disk([your disk]) --> HF["~/.cache/huggingface/hub<br/>models--meta-llama--Meta-Llama-3-8B-Instruct"]
     Disk --> OL["~/.ollama/models<br/>(content-addressed blobs) · llama3:8b"]
-    Disk --> LM["~/.lmstudio/models<br/>Meta-Llama-3-8B-Instruct-Q8.gguf"]
+    Disk --> LM["~/.lmstudio/models<br/>publisher/Meta-Llama-3-8B-Instruct-GGUF/"]
     Disk --> PT["~/.cache/torch/hub/checkpoints"]
     HF --> One{{"one logical model<br/>llama-8b"}}
     OL --> One
@@ -37,7 +37,7 @@ flowchart TD
 |---|---|---|
 | HuggingFace | `~/.cache/huggingface/hub/models--<org>--<name>/` | directory listing |
 | Ollama | `~/.ollama/models` (content-addressed blobs + manifests) | `ollama list` (names + sizes) |
-| LM Studio | `~/.lmstudio/models/**/*.gguf` | `.gguf` file listing |
+| LM Studio | `~/.lmstudio/models/<publisher>/<repo>/` | one entry per model folder (GGUF or MLX); `quant` is empty when a folder holds several |
 | PyTorch hub | `~/.cache/torch/hub/checkpoints/` | file listing |
 
 Because the formats differ (safetensors vs GGUF vs content-addressed blobs), whisk cannot dedupe
@@ -94,7 +94,7 @@ when run non-interactively.
 For the re-downloadable framework caches (HuggingFace, NLTK, PyTorch hub) a whole-cache wipe is the
 right unit, they regenerate on next use. For your curated model libraries (Ollama, LM Studio) it is
 blunter than ideal: there is no built-in way to remove a *single* redundant copy the report identified,
-short of the tool's own command (`ollama rm <name>`) or deleting the `.gguf` yourself. Finer-grained,
+short of the tool's own command (`ollama rm <name>`) or deleting the model folder yourself. Finer-grained,
 report-driven removal is on the roadmap (see [ARCHITECTURE.md](ARCHITECTURE.md)); until then, the report
 is the map and the tool's own delete is the surgical instrument.
 

@@ -20,8 +20,9 @@ unset _v _n
 
 # ─── USER CONFIG ────────────────────────────────────────────────────────────
 # Extra directories to include when scanning for projects (git gc, etc.).
-# Add your own workspace roots here, e.g. EXTRA_SCAN_DIRS=(~/work ~/code).
-EXTRA_SCAN_DIRS=()
+# Add your own workspace roots without editing this file: WHISK_EXTRA_SCAN_DIRS=~/work:~/code
+# (colon-separated, like PATH).
+EXTRA_SCAN_DIRS=(${(s.:.)WHISK_EXTRA_SCAN_DIRS:-})
 # Standard project roots scanned for large-repo git gc (override freely):
 GIT_GC_ROOTS=(~/Documents ~/src ~/Desktop ~/Developer "${EXTRA_SCAN_DIRS[@]}")
 # Generic cache sweep (report + --scan): ignore cache dirs smaller than this many MB.
@@ -46,9 +47,6 @@ GIT_GC_ROOTS=(~/Documents ~/src ~/Desktop ~/Developer "${EXTRA_SCAN_DIRS[@]}")
 # Seconds the --report cache-ranking sweep may take per root before it is abandoned. Exceeding it
 # shortens that section rather than producing a wrong figure.
 : ${WHISK_SWEEP_TIMEOUT:=45}
-# Seconds any single directory-size measurement may take before it is abandoned as "unknown".
-# Deletion still proceeds; only the reported figure is lost.
-: ${WHISK_SIZE_TIMEOUT:=20}
 # Set to 'true' to make --apply the default so you don't have to type it every run.
 # Add  export WHISK_APPLY_DEFAULT=true  to your ~/.zshrc to make it permanent.
 # Override back to safe preview for a single run:  WHISK_APPLY_DEFAULT=false whisk
@@ -83,7 +81,6 @@ _num_or_default WHISK_HELD_OPEN_MIN_GB 5
 _num_or_default WHISK_VM_IMAGE_MIN_MB 500
 _num_or_default WHISK_SIZE_TIMEOUT 20
 _num_or_default WHISK_SWEEP_TIMEOUT 45
-_num_or_default WHISK_SIZE_TIMEOUT 20
 # ─────────────────────────────────────────────────────────────────────────────
 
 # macOS only, enforced here and not just in install.sh. Every path table, `stat -f`, `lsof +L1`,
@@ -133,7 +130,8 @@ USAGE   (preview-by-default: NOTHING is deleted without --apply)
 FLAGS
   --apply         actually delete (default is preview-only)
   --dry-run       force preview, overrides --apply and WHISK_APPLY_DEFAULT
-  --yes / -y      auto-confirm every prompt (combine with --apply; use with care)
+  --yes / -y      auto-confirm prompts (combine with --apply; use with care). AI-tool and
+                  editor prompts still need a typed "y".
   --pick          interactive fzf picker for --scan candidates: ONE picker per category, biggest first
                   (implies --scan; needs fzf + --apply). Interactive-only: runs JUST the pickers, not
                   the Tier 1 auto-sweep. In each category: TAB mark, Ctrl-A all, Ctrl-D none, Enter to
@@ -158,22 +156,23 @@ FLAGS
   --version / -V       print version and exit
 
 ENVIRONMENT
-  Every knob is an environment variable; there are no config files. Numeric ones must be bare
+  Every setting is an environment variable; there are no config files. Numeric ones must be bare
   integers (a non-numeric value is reported on stderr and the default is used instead).
-    WHISK_APPLY_DEFAULT       false  'true' makes --apply the default (--dry-run still wins)
-    WHISK_IGNORE_ENABLED      true   'false' disables the always-skip list entirely
-    CACHE_MIN_MB                100    minimum size (MB) for a cache dir to be listed
-    WHISK_PM_TIMEOUT          120    seconds before one hung package-manager cleanup is skipped
-    WHISK_HELD_OPEN_MIN_GB    5      per-process floor (GB) for the held-open-files warning
-    WHISK_VM_IMAGE_MIN_MB     500    minimum size (MB) for a VM/container disk image to be listed
-    WHISK_SIZE_TIMEOUT        20     seconds before one directory-size probe is abandoned
-    WHISK_SWEEP_TIMEOUT       45     seconds before --report's cache-ranking sweep is abandoned
-    WHISK_XCODE_DEVICESUPPORT_KEEP 2  iOS device-support versions to keep (1-3 GB each)
-    WHISK_DEBUG               unset  set to any value to trace skipped paths on stderr
-    WHISK_SIZE_TIMEOUT        20     seconds before one directory-size probe is abandoned
-    NO_COLOR / CLICOLOR_FORCE   unset  disable / force terminal color
-    XDG_CACHE_HOME              ~/.cache   holds run logs + --snapshot archives
-    XDG_CONFIG_HOME             ~/.config  holds the ignore list
+  Old SCREE_* names still work when the WHISK_* one is unset.
+    WHISK_APPLY_DEFAULT            false      'true' makes --apply the default (--dry-run still wins)
+    WHISK_IGNORE_ENABLED           true       'false' disables the always-skip list entirely
+    WHISK_EXTRA_SCAN_DIRS          unset      extra roots for --deep git gc, colon-separated
+    CACHE_MIN_MB                   100        minimum size (MB) for a cache dir to be listed
+    WHISK_PM_TIMEOUT               120        seconds before one hung package-manager cleanup is skipped
+    WHISK_HELD_OPEN_MIN_GB         5          per-process floor (GB) for the held-open-files warning
+    WHISK_VM_IMAGE_MIN_MB          500        minimum size (MB) for a VM/container disk image to be listed
+    WHISK_SIZE_TIMEOUT             20         seconds before one directory-size probe is abandoned
+    WHISK_SWEEP_TIMEOUT            45         seconds before --report's cache-ranking sweep is abandoned
+    WHISK_XCODE_DEVICESUPPORT_KEEP 2          iOS device-support versions to keep (1-3 GB each)
+    WHISK_DEBUG                    unset      set to any value to trace skipped paths on stderr
+    NO_COLOR / CLICOLOR_FORCE      unset      disable / force terminal color
+    XDG_CACHE_HOME                 ~/.cache   holds run logs + --snapshot archives
+    XDG_CONFIG_HOME                ~/.config  holds the ignore list
   e.g.  WHISK_HELD_OPEN_MIN_GB=20 whisk --report
 
 Flags combine in any order. Without --apply, every run is a safe preview.
@@ -338,10 +337,9 @@ TIER 2: Only with --deep. There is a real cost after deletion.
      Expect the system to feel sluggish for 10-30 minutes after.
      On subsequent runs, the system feels normal again.
 
-  2. Clang module cache (var/folders/C/clang)
-     Clang pre-compiles headers to speed up C/C++/Swift/Objective-C
-     builds. Clearing this means the first compile after is noticeably
-     slower. Subsequent builds are fast again.
+  2. Rest of the Clang cache (var/folders/C/clang)
+     Its ModuleCache is already cleared by Tier 1 (rebuilt on the next
+     compile). --deep removes the whole directory.
 
   3. Python bytecode cache (var/folders/C/org.python.python)
      Python compiles .py files to .pyc bytecode the first time they
@@ -397,12 +395,13 @@ TIER 2: Only with --deep. There is a real cost after deletion.
        xcrun simctl runtime delete all    # removes ALL, re-downloaded on demand
      No-op if Xcode / xcrun is not installed.
 
- 10b. VSCode + Cursor Application Support caches
+ 10b. VS Code, Cursor and Antigravity caches and logs (ASKS per editor)
      CachedExtensionVSIXs/ → downloaded extension packages
      CachedData/           → compiled extension JS
      Cache/                → Chromium renderer cache
      logs/ + Crashpad/     → diagnostic logs and crash reports
-     All regenerate on next launch. User/ and WebStorage/ are NOT touched.
+     Lists each editor's folders and sizes, then asks. --yes does not answer
+     this prompt. User/ and WebStorage/ are NOT touched.
 
  10c. Discord Application Support cache
      ~/Library/Application Support/Discord/Cache, Electron media cache.
@@ -419,13 +418,28 @@ TIER 2: Only with --deep. There is a real cost after deletion.
      Removal: sdkmanager --uninstall or Android Studio SDK Manager.
      Use --scan to interactively remove per API level.
 
+ 10f. More toolchain caches
+     Bazel, Zig, SwiftPM, JS bundlers, Poetry and Expo caches. Re-downloaded
+     or rebuilt on the next build.
+
+ 10g. Xcode iOS DeviceSupport (keeps the newest WHISK_XCODE_DEVICESUPPORT_KEEP)
+     1-3 GB per iOS version; Xcode re-copies it when that device reconnects.
+
+ 10h. Superseded CLI versions (~/.local/share/<tool>/versions)
+     Keeps the version currently on $PATH. AI coding tools (e.g. Claude Code)
+     ask first, and --yes does not answer that prompt.
+
+ 10i. Nix garbage collection (only if nix is installed)
+     Runs 'nix-collect-garbage --delete-older-than 30d': nix's own collector
+     removes store paths no generation newer than 30 days uses.
+
  11. Git repository GC (repos with .git > 100 MB)
      Runs 'git gc --prune=2.weeks.ago' inside each large repo.
      Compresses loose objects, optimizes pack files, removes stale
      refs. Unreachable objects (e.g. from recent git reset --hard) are
      preserved for 2 weeks, the same as git's own default.
      No loss of reachable commits. Typically 30s-2 min per repo.
-     Roots: $GIT_GC_ROOTS (configurable in USER CONFIG at top of script).
+     Roots: ~/Documents ~/src ~/Desktop ~/Developer, plus WHISK_EXTRA_SCAN_DIRS.
 
  12. Last Time Machine snapshot
      Removes the final local snapshot that Tier 1 preserved.
@@ -656,7 +670,7 @@ SCAN (--scan): Crawls your project tree. Per-entry prompts.
   • Free space is measured before and after; shown at the end
   • --dry-run works with any flag combo, shows what would be
     deleted without touching any files
-  • --yes / -y auto-confirms every prompt, run --yes --dry-run
+  • --yes / -y auto-confirms prompts (not AI-tool/editor ones), run --yes --dry-run
     first to review what will be deleted before committing
   • --report is read-only: ranks your biggest dirs + flags which are
     regenerable caches (and which flag clears each), a per-editor table
@@ -2365,7 +2379,7 @@ else
   _pm_run "npm cache"      npm cache clean --force
   _pm_run "pnpm store"     pnpm store prune
   _pm_run "yarn cache"     yarn cache clean
-  for pip_cmd in pip pip3 $(seq 7 25 | xargs -I{} echo pip3.{}); do
+  for pip_cmd in pip pip3 pip3.{7..25}; do
     _pm_run "$pip_cmd cache" "$pip_cmd" cache purge
   done
   _pm_run "uv cache"       uv cache clean
@@ -2532,7 +2546,7 @@ _rm ~/Library/Logs/CrashReporter/MobileDevice/*
 echo "$(c_step "Pruning old Time Machine snapshots (keeping latest)...")"
 # Keep only date-formatted rows (e.g. 2026-05-31-081452); drops the "Snapshot dates for disk /:"
 # header line that `tmutil` prints, which must never be mistaken for a snapshot to delete.
-SNAP_DATES=(${(f)"$(sudo tmutil listlocalsnapshotdates / 2>/dev/null | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}' | sort)"})
+SNAP_DATES=(${(f)"$(tmutil listlocalsnapshotdates / 2>/dev/null | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}' | sort)"})
 if (( ${#SNAP_DATES[@]} > 1 )); then
   for date in ${SNAP_DATES[1,-2]}; do
     if $DRY_RUN; then
@@ -2588,10 +2602,18 @@ if $DEEP; then
   echo "$(c_step "Clearing Xcode derived data...")"
   _rm ~/Library/Developer/Xcode/DerivedData
 
-  echo "$(c_step "Clearing VSCode Application Support caches...")"
-  for _vscode_cache_dir in CachedExtensionVSIXs CachedData Cache logs Crashpad; do
-    _rm ~/Library/Application\ Support/Code/$_vscode_cache_dir
-    _rm ~/Library/Application\ Support/Cursor/$_vscode_cache_dir
+  # Editors are AI-tool data under the ask-first rule: list each editor's folders, then a strict
+  # prompt (--yes does not answer it), even inside --deep.
+  echo "$(c_step "Editor caches and logs (VS Code, Cursor, Antigravity; asks per editor)...")"
+  local _ed _edsub; local -a _edpaths
+  for _ed in Code Cursor Antigravity; do
+    _edpaths=()
+    for _edsub in CachedExtensionVSIXs CachedData Cache logs Crashpad; do
+      [[ -e ~/"Library/Application Support/$_ed/$_edsub" ]] && _edpaths+=(~/"Library/Application Support/$_ed/$_edsub")
+    done
+    (( ${#_edpaths[@]} )) || continue
+    for _edsub in $_edpaths; do printf "      %-7s %s\n" "$(du -sh "$_edsub" 2>/dev/null | cut -f1)" "${_edsub/#$HOME/~}"; done
+    _ask "  Delete these ${_ed} caches and logs?" ~/"Library/Application Support/$_ed" strict && _rm "${_edpaths[@]}"
   done
 
   if [[ -d ~/Library/Application\ Support/Discord/Cache ]]; then
@@ -2668,7 +2690,7 @@ if $DEEP; then
   # pre-release and platform-suffixed names mis-rank, and picking wrong here deletes the running
   # tool. If the binary cannot be resolved into the versions dir, nothing is touched.
   echo "$(c_step "Removing superseded CLI versions (keeps the one currently on \$PATH)...")"
-  local _vtool _vdir _live _v
+  local _vtool _vdir _live _v; local -a _old
   for _vdir in ~/.local/share/*/versions(N/); do
     _vtool="${${_vdir:h}:t}"
     command -v "$_vtool" &>/dev/null || continue          # tool not installed -> leave it alone
@@ -2679,11 +2701,19 @@ if $DEEP; then
     # ~250-300 MB apiece. Testing -d here silently skipped everything, so match either with -e and
     # glob without a type qualifier.
     [[ -n "$_live" && -e "${_vdir%/}/$_live" ]] || continue
+    _old=()
     for _v in "${_vdir%/}"/*(N); do
       [[ "${_v:t}" == "$_live" ]] && continue             # never the running version
       echo "  ${_vtool} ${_v:t} (superseded; live is ${_live})"
-      _rm "$_v"
+      _old+=("$_v")
     done
+    (( ${#_old[@]} )) || continue
+    # AI coding tools (e.g. Claude Code) ask first, strictly; other tools are removed as before.
+    if _is_ai_tool "$_vtool"; then
+      _ask "  Delete ${#_old[@]} superseded ${_vtool} version(s) in ${_vdir/#$HOME/~}?" "${_vdir%/}" strict && _rm "${_old[@]}"
+    else
+      _rm "${_old[@]}"
+    fi
   done
 
   # Nix: delegate to nix's own garbage collector rather than touching /nix/store directly. The store

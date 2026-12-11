@@ -5,13 +5,17 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
-  syntax:
+  test:
     # zsh script → use zsh's own parser as the source of truth.
     # (ShellCheck doesn't support zsh, so we don't run it on whisk.sh.)
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: zsh syntax check
         run: zsh -n whisk.sh
       - name: behavioral tests (fixture $HOME, proves --apply is safe)

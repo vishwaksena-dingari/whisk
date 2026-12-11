@@ -1,0 +1,40 @@
+name: Bug report
+description: whisk did something wrong or unexpected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: If whisk deleted something it should have kept, please use Security → Report a vulnerability instead.
+  - type: input
+    id: version
+    attributes:
+      label: whisk version
+      description: Output of `whisk --version`
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: Output of `sw_vers -productVersion`
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command you ran
+      placeholder: whisk --scan --dry-run
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Relevant output
+      description: Paste the `--dry-run` output for the affected items. Redact private paths.
+      render: text

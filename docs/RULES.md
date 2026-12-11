@@ -48,7 +48,7 @@ history, and configuration files. Anything non-regenerable is reported, not dele
 4. **Refuse to run as root.** The tool exits rather than touch system-owned files.
 5. **`_rm` is the central delete primitive.** The overwhelming majority of deletions flow through it.
    A few audited, `--apply`-gated exceptions exist: `--deep`'s root-owned system-cache sweep uses
-   `sudo rm` (it can't run through the user-space guard); `--models` uses `ollama rm`; interactive
+   `sudo rm` (it can't run through the user-space guard); `--models` uses `ollama rm`; tools' own collectors run their own cleanup (package managers, `docker ... prune`, `nix-collect-garbage`); interactive
    `--scan` (both the per-entry prompts and `--pick`) delegates env-managers
    (conda/uv/Android/Rust) to their native uninstaller, falling back to `_rm`; plus a trivial `rmdir` of
    emptied parent dirs and removal of whisk's own ignore file. `--uninstall`/`--purge` removes
@@ -61,7 +61,7 @@ history, and configuration files. Anything non-regenerable is reported, not dele
 
 `_rm` is the central primitive for path deletion: nearly every path whisk removes flows through it.
 The audited exceptions delete outside it (all `--apply`-gated): `--deep`'s `sudo rm` system-cache
-sweep, `--models`' `ollama rm`, interactive `--scan`'s native env-manager
+sweep, `--models`' `ollama rm`, tools' own collectors (package-manager cleanups, `docker ... prune`, `nix-collect-garbage`), interactive `--scan`'s native env-manager
 uninstallers (per-entry prompts and `--pick` alike, with an `_rm` fallback), trivial
 `rmdir`/own-ignore-file cleanup, and `--uninstall`/`--purge`'s `rm -rf` of whisk's own footprint
 (fixed `$HOME`-relative paths, behind its own preview and confirm). For everything that does flow
