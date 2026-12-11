@@ -1,5 +1,5 @@
 #!/usr/bin/env zsh
-# --apply stress test: one fixture containing every category scree touches, plus every class of
+# --apply stress test: one fixture containing every category whisk touches, plus every class of
 # thing it must NOT touch, exercised through a REAL --apply run rather than _rm in isolation.
 emulate zsh; setopt NULL_GLOB
 SCRIPT="${1:?script path}"
@@ -12,9 +12,9 @@ bad(){ print -P "  %F{red}✗%f $1"; (( F++ )); return 0; }
 # Clean up on ANY exit, not just the happy path. Without this an interrupted or failed run leaks
 # its fixture directory and leaves the background file-holder process alive -
 # thirteen orphaned fixtures were found on this machine after a session of interrupted runs.
-# Stub the tools that reach OUTSIDE the fixture. osascript is the one that matters: scree posts a
+# Stub the tools that reach OUTSIDE the fixture. osascript is the one that matters: whisk posts a
 # desktop notification whenever it frees anything, and with the real PATH these tests fired a
-# genuine macOS notification on every run - the user watched "scree: Freed 16 KB" pop up repeatedly
+# genuine macOS notification on every run - the user watched "whisk: Freed 16 KB" pop up repeatedly
 # while the suite ran. A test must not be observable outside its fixture. pip/gem are stubbed for
 # the same reason the main suite stubs them: they mutate the developer's real Python and Ruby state.
 _STUBS=$(mktemp -d)
@@ -76,7 +76,7 @@ rc=$?
 # the log must name every real deletion
 # Globs do NOT expand inside [[ ]] in zsh - the first version tested a literal string containing
 # an asterisk and always failed. Expand into an array first.
-_logs=("$FIX/.cache/scree/"run-*.log(N))
+_logs=("$FIX/.cache/whisk/"run-*.log(N))
 if (( ${#_logs[@]} )); then
   ok "run log written"
 else

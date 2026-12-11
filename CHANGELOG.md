@@ -1,7 +1,36 @@
 # Changelog
 
-All notable changes to `scree` are documented here.
+All notable changes to `whisk` (named `scree` until 0.3.0, and `dehoard` before that) are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions follow [SemVer](https://semver.org/).
+
+## [0.3.0]: 2026-12-10
+
+### Changed
+- **Renamed to `whisk`.** The command, script (`whisk.sh`), repo, config dir (`~/.config/whisk`) and
+  environment variables (`WHISK_*`) all use the new name. Nothing breaks on upgrade: an existing
+  `~/.config/scree` or `~/.config/dehoard` ignore list is moved over on the first run, old `SCREE_*`
+  variables still apply when the `WHISK_*` one is unset, and the installer turns an old installed
+  `scree` / `dehoard` command into an alias for `whisk`.
+
+### Added
+- **Default-mode cleaners for regenerable data the default run used to miss:** Apple service caches
+  (Maps tiles, Media Services, Spotlight suggestions, Help), browser disk caches for Chrome, Brave,
+  Edge, Arc, Vivaldi, Opera and Firefox (each skipped while that browser runs; profiles never
+  touched), Google updater download payloads, the Clang module cache (skipped while clang/clangd
+  runs), `~/.zcompdump*`, npm debug logs, and `*.log` files older than 7 days.
+- **AI coding tools and editors ask first.** Claude, Codex, Cursor, Antigravity, VS Code, Windsurf and
+  OpenCode logs and caches are listed per tool in `--scan`, never removed by the default batch, and
+  their prompts ignore `--yes`: only a typed `y` deletes them.
+- Logo and social preview image (`assets/`).
+
+### Fixed
+- `--deep` ran `git gc` on repos in the always-skip list. It now honors the list like every other step.
+- LM Studio MLX models (safetensors, no .gguf) are found, sized and deleted. Before, the prompt
+  showed their size but deleted nothing, and the duplicate finder missed them.
+- `_rm` printed internal variable assignments into the run output when given several targets.
+
+### Removed
+- Internal planning notes (`SPRINTS.md`, `TOPICS.md`) from the public repo.
 
 ## [0.2.10]: 2026-09-02
 

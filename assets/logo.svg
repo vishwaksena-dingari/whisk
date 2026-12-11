@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="whisk logo">
+  <title>whisk</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0EA5A4"/>
+      <stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <g transform="translate(4 4) rotate(-38 64 64)" fill="none" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round">
+    <!-- wires: three loops meeting at the ferrule -->
+    <path d="M64 78 C 38 66, 36 22, 64 14 C 92 22, 90 66, 64 78" stroke-width="5"/>
+    <path d="M64 78 C 50 64, 49 26, 64 16 C 79 26, 78 64, 64 78" stroke-width="5"/>
+    <path d="M64 78 L 64 16" stroke-width="5"/>
+    <!-- ferrule + handle -->
+    <rect x="57" y="76" width="14" height="8" rx="3" fill="#FFFFFF" stroke="none"/>
+    <rect x="58.5" y="84" width="11" height="32" rx="5.5" fill="#FFFFFF" stroke="none"/>
+  </g>
+  <!-- swept-away specks -->
+  <g fill="#FFFFFF">
+    <circle cx="92" cy="40" r="4.5" opacity="0.9"/>
+    <circle cx="104" cy="30" r="3.5" opacity="0.7"/>
+    <circle cx="108" cy="46" r="2.5" opacity="0.55"/>
+    <circle cx="116" cy="34" r="2" opacity="0.4"/>
+  </g>
+</svg>

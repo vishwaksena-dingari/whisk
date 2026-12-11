@@ -1,4 +1,31 @@
-# scree
+<p align="center">
+  <img src="assets/logo.svg" width="112" alt="whisk logo">
+</p>
+
+<h1 align="center">whisk</h1>
+
+<p align="center">
+  <b>Safe disk cleanup for developer and ML Macs.</b><br>
+  Preview first. Nothing is deleted without <code>--apply</code>.
+</p>
+
+<p align="center">
+  <a href="https://github.com/vishwaksena-dingari/whisk/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/vishwaksena-dingari/whisk/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/vishwaksena-dingari/whisk/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/vishwaksena-dingari/whisk"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <img alt="macOS" src="https://img.shields.io/badge/platform-macOS-lightgrey">
+  <img alt="zsh" src="https://img.shields.io/badge/shell-zsh-89e051">
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="#safety-contract">Safety</a> ·
+  <a href="docs/">Docs</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
+
+> Formerly **scree** (and **dehoard**). Old links redirect, and an existing ignore list and settings carry over automatically.
 
 A disk-space cleaner for macOS, aimed at developers and ML engineers. It removes the regenerable
 junk that piles up in dev and ML toolchains (caches, virtual environments, build artifacts, Docker
@@ -6,7 +33,7 @@ disk images, editor leftovers) and leaves your real data alone. It also finds th
 downloaded into more than one tool (Ollama, LM Studio, HuggingFace), which is often the biggest
 single thing eating space on a machine that runs models locally.
 
-scree is one zsh script you can read top to bottom before trusting it. It previews by default: a
+whisk is one zsh script you can read top to bottom before trusting it. It previews by default: a
 plain run prints what it would delete and removes nothing until you pass `--apply`.
 
 The part general cleaners don't do: it detects the same LLM sitting in HuggingFace, Ollama, and LM
@@ -16,7 +43,7 @@ Studio at once and tells you which copies are redundant.
 
 ## Safety contract
 
-scree runs `rm`, so here is what it guarantees before you run anything.
+whisk runs `rm`, so here is what it guarantees before you run anything.
 
 - Preview by default. A plain run deletes nothing; it prints what it would remove. You pass `--apply`
   to actually delete.
@@ -32,7 +59,7 @@ scree runs `rm`, so here is what it guarantees before you run anything.
   reclaims nothing until you empty the Trash, and those bytes are reported separately from "freed".
 - It never touches your data. Model weights, model outputs, chat and session history, source code, git
   history, and configs are detected and kept. Only regenerable caches and artifacts get removed.
-- Every path scree removes through `_rm` is logged to `~/.cache/scree/run-<timestamp>.log` when
+- Every path whisk removes through `_rm` is logged to `~/.cache/whisk/run-<timestamp>.log` when
   you `--apply`.
 - Provided "as is", without warranty ([MIT](LICENSE)). The safeguards are real, but you run it on your
   own machine and you are responsible for what you delete. Preview first.
@@ -44,33 +71,33 @@ The guard diagram and the test suite behind these claims are in [docs/SAFETY.md]
 ## Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vishwaksena-dingari/scree/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/vishwaksena-dingari/whisk/main/install.sh | bash
 ```
 
-That installs the single script to `~/.local/bin/scree` (make sure `~/.local/bin` is on your PATH).
+That installs the single script to `~/.local/bin/whisk` (make sure `~/.local/bin` is on your PATH).
 Prefer to read it before you run it? Download the one file and inspect it first:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vishwaksena-dingari/scree/main/scree.sh -o scree.sh
-chmod +x scree.sh
+curl -fsSL https://raw.githubusercontent.com/vishwaksena-dingari/whisk/main/whisk.sh -o whisk.sh
+chmod +x whisk.sh
 # or clone:
-git clone https://github.com/vishwaksena-dingari/scree && cd scree
+git clone https://github.com/vishwaksena-dingari/whisk && cd whisk
 ```
 
-Requires macOS and zsh (the default shell since Catalina). To remove scree later: `scree --uninstall`.
+Requires macOS and zsh (the default shell since Catalina). To remove whisk later: `whisk --uninstall`.
 
 ## Quickstart
 
 Preview before you apply.
 
 ```sh
-scree --report                          # fast map: biggest dirs, reclaimable caches, duplicate models (start here)
-scree --deep --models --scan --dry-run  # exhaustive preview: every item that would be deleted, deletes nothing
-scree --apply                           # reclaim the always-safe Tier 1
-scree --scan --pick --apply             # pick interactively which project artifacts to delete
+whisk --report                          # fast map: biggest dirs, reclaimable caches, duplicate models (start here)
+whisk --deep --models --scan --dry-run  # exhaustive preview: every item that would be deleted, deletes nothing
+whisk --apply                           # reclaim the always-safe Tier 1
+whisk --scan --pick --apply             # pick interactively which project artifacts to delete
 ```
 
-If you downloaded the single script instead of installing it, run `./scree.sh` in place of `scree`.
+If you downloaded the single script instead of installing it, run `./whisk.sh` in place of `whisk`.
 Flags combine in any order, and without `--apply` (or with `--dry-run`) any combination only previews.
 `--report` is its own read-only mode: it prints the map and exits, so it does not stack with the
 action-flag preview; run both to see everything (the report for the duplicate-model finder, the
@@ -87,7 +114,7 @@ passes through before anything is removed.
 
 ```mermaid
 flowchart TD
-    A([scree run]) --> B{running as root?}
+    A([whisk run]) --> B{running as root?}
     B -- yes --> X[refuse and exit]
     B -- no --> C{"--report / --json ?"}
     C -- yes --> R[read-only audit<br/>nothing is deleted] --> Z([exit])
@@ -109,14 +136,14 @@ flowchart TD
 Nearly every candidate goes through the same gates: the ignore list, the preview/apply gate, an
 optional confirmation, and the safe-root guard inside the delete primitive (`_rm`). A few audited
 deletions run outside `_rm`, all still `--apply`-gated: `--deep`'s root-owned system-cache sweep
-(`sudo rm`), `--models`' `ollama rm`, and `--uninstall`/`--purge` removing scree's own footprint;
+(`sudo rm`), `--models`' `ollama rm`, and `--uninstall`/`--purge` removing whisk's own footprint;
 see [docs/SAFETY.md](docs/SAFETY.md).
 The read-only modes (`--report`, `--json`) branch off early and never reach a delete.
 
 `--scan --pick` adds an interactive selection layer on top of these gates rather than replacing them:
 it opens one `fzf` picker per category (biggest first; interactive-only, so it skips the Tier 1
 sweep), and for each category reprints what you marked and asks once. It still needs `--apply`, an
-empty selection or Esc skips that category (deletes nothing), and every path scree removes directly
+empty selection or Esc skips that category (deletes nothing), and every path whisk removes directly
 still passes the safe-root guard; environment managers (conda/uv/Android/Rust) use their own uninstaller.
 
 ---
@@ -125,23 +152,23 @@ still passes the safe-root guard; environment managers (conda/uv/Android/Rust) u
 
 | Command | What it does |
 |---|---|
-| `scree --report` | Read-only audit: biggest dirs, reclaimable caches, model inventory, cross-tool duplicates, held-open deleted files, VM disk images, caches of apps that are no longer installed, login items pointing at software that is gone, and Autodesk webdeploy. Deletes nothing — several of these sections are report-only by design, because the safe deletion rule is either unknowable (bundle-id to app mapping is imperfect) or untestable here. |
-| `scree` | Preview the always-safe (Tier 1) cleanup. Deletes nothing. |
-| `scree --apply` | Reclaim the Tier 1 safe stuff. |
-| `scree --deep` | Add Tier 2: aggressive caches (Library caches, Xcode DerivedData, Docker prune, git gc). Pair with `--apply`. Like Tier 1 it runs as a batch with no per-item prompt (just the preview/apply gate), so preview it first. |
-| `scree --models` | Interactive cleanup of LLM/ML weights (HuggingFace, PyTorch, Ollama, LM Studio, NLTK). |
-| `scree --scan` | Interactive scan of project artifacts (venvs, `node_modules`, build dirs, editor leftovers, orphaned tools). |
-| `scree --scan --pick --apply` | Same scan, but instead of prompting per item it opens **one `fzf` picker per category, biggest first** (a per-category summary of counts + sizes prints first as a contents page). In each category: TAB to mark, **Ctrl-A** all, **Ctrl-D** none, Enter to confirm, **Esc skips that category**; the preview shows last-modified, the recreate command, and any caveat. Interactive-only (skips the Tier 1 sweep); needs `fzf` and `--apply`; falls back to per-item prompts without `fzf`. |
-| `scree --json` | Machine-readable model inventory and duplicates as pure JSON on stdout. |
-| `scree --snapshot` | Same as `--json`, and also archives the document to `~/.cache/scree/snapshots/` so you can diff two dates and see what regrew. |
-| `scree --trash` | Move deletions to `~/.Trash` instead of removing them, so they can be restored. Frees nothing until you empty the Trash; reported separately from "Storage freed". |
-| `scree --dry-run` | Force preview even with `--apply` (the safe default, made explicit). |
-| `scree --yes` / `-y` | Auto-confirm prompts. Combine with `--apply`; use with care. |
-| `scree --list-ignored` / `--unignore <path>` / `--reset-ignore` | Manage the always-skip ignore list. |
-| `scree --uninstall` | Remove scree: the deletion logs (`~/.cache/scree`) and the script. Keeps your ignore list. Preview-first; `--dry-run` to see the plan, `--yes` to skip the prompt. |
-| `scree --purge` | Like `--uninstall`, but also removes your ignore list (`~/.config/scree`), printing it first. |
-| `scree --help` | Full breakdown of every action and why it's safe. |
-| `scree --version` / `-V` | Print the version and exit. |
+| `whisk --report` | Read-only audit: biggest dirs, reclaimable caches, model inventory, cross-tool duplicates, held-open deleted files, VM disk images, caches of apps that are no longer installed, login items pointing at software that is gone, and Autodesk webdeploy. Deletes nothing — several of these sections are report-only by design, because the safe deletion rule is either unknowable (bundle-id to app mapping is imperfect) or untestable here. |
+| `whisk` | Preview the always-safe (Tier 1) cleanup. Deletes nothing. |
+| `whisk --apply` | Reclaim the Tier 1 safe stuff. |
+| `whisk --deep` | Add Tier 2: aggressive caches (Library caches, Xcode DerivedData, Docker prune, git gc). Pair with `--apply`. Like Tier 1 it runs as a batch with no per-item prompt (just the preview/apply gate), so preview it first. |
+| `whisk --models` | Interactive cleanup of LLM/ML weights (HuggingFace, PyTorch, Ollama, LM Studio, NLTK). |
+| `whisk --scan` | Interactive scan of project artifacts (venvs, `node_modules`, build dirs, editor leftovers, orphaned tools). |
+| `whisk --scan --pick --apply` | Same scan, but instead of prompting per item it opens **one `fzf` picker per category, biggest first** (a per-category summary of counts + sizes prints first as a contents page). In each category: TAB to mark, **Ctrl-A** all, **Ctrl-D** none, Enter to confirm, **Esc skips that category**; the preview shows last-modified, the recreate command, and any caveat. Interactive-only (skips the Tier 1 sweep); needs `fzf` and `--apply`; falls back to per-item prompts without `fzf`. |
+| `whisk --json` | Machine-readable model inventory and duplicates as pure JSON on stdout. |
+| `whisk --snapshot` | Same as `--json`, and also archives the document to `~/.cache/whisk/snapshots/` so you can diff two dates and see what regrew. |
+| `whisk --trash` | Move deletions to `~/.Trash` instead of removing them, so they can be restored. Frees nothing until you empty the Trash; reported separately from "Storage freed". |
+| `whisk --dry-run` | Force preview even with `--apply` (the safe default, made explicit). |
+| `whisk --yes` / `-y` | Auto-confirm prompts. Combine with `--apply`; use with care. |
+| `whisk --list-ignored` / `--unignore <path>` / `--reset-ignore` | Manage the always-skip ignore list. |
+| `whisk --uninstall` | Remove whisk: the deletion logs (`~/.cache/whisk`) and the script. Keeps your ignore list. Preview-first; `--dry-run` to see the plan, `--yes` to skip the prompt. |
+| `whisk --purge` | Like `--uninstall`, but also removes your ignore list (`~/.config/whisk`), printing it first. |
+| `whisk --help` | Full breakdown of every action and why it's safe. |
+| `whisk --version` / `-V` | Print the version and exit. |
 
 Flags combine in any order. A sensible order is `--report`, then a preview, then `--apply`. Tier
 behavior is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); the full per-item list is in
@@ -151,12 +178,12 @@ behavior is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); the full per-item l
 
 ## Cross-tool duplicate-model detection
 
-The same model often sits in several tools under different names. `scree --report` finds those and
+The same model often sits in several tools under different names. `whisk --report` finds those and
 separates true duplicates (the same build, where keeping one copy is safe) from related variants (a
 different quant or base/instruct, which are not interchangeable):
 
 ```text
-$ scree --report
+$ whisk --report
 
 ━━ True cross-tool duplicate models (same build in 2+ tools) ━━
    Same family, size, quant & variant, safe to keep one.
@@ -194,30 +221,30 @@ Duplicate detection is report-only. Matching is by normalized name, so a `Q4` is
 
 ## `--json` for scripting
 
-`scree --json` prints a JSON inventory of the cross-tool models it tracks (HuggingFace, Ollama,
+`whisk --json` prints a JSON inventory of the cross-tool models it tracks (HuggingFace, Ollama,
 LM Studio, PyTorch hub) plus the duplicate analysis. (Framework caches like Keras or Whisper appear
 as a size footprint in `--report`, not as individual `models[]` entries.) It's read-only, deletes
 nothing, and writes only JSON to stdout (progress text is suppressed), so it pipes into `jq`:
 
 ```sh
-scree --json | jq '.total_reclaim_bytes'              # reclaimable bytes from true duplicates
-scree --json | jq '.cross_tool_duplicates[].family'  # which models are duplicated across tools
-scree --json | jq '.models[] | select(.quant=="q4")' # every Q4 model on the machine
+whisk --json | jq '.total_reclaim_bytes'              # reclaimable bytes from true duplicates
+whisk --json | jq '.cross_tool_duplicates[].family'  # which models are duplicated across tools
+whisk --json | jq '.models[] | select(.quant=="q4")' # every Q4 model on the machine
 ```
 
 The schema is stable; `schema_version` only changes on a breaking change. It's documented in
 [docs/MODELS.md](docs/MODELS.md#json-schema).
 
-## Using scree from an agent
+## Using whisk from an agent
 
 There is no MCP server and there isn't going to be one. Any agent that can run a shell command
-already has everything: `scree --json` is one command, needs no install, no background process,
+already has everything: `whisk --json` is one command, needs no install, no background process,
 and no tool schema sitting in the context window.
 
 The contract for an agent is exactly three rules:
 
 1. **`--json` is read-only.** It deletes nothing. Safe to run unattended.
-2. **stdout is pure JSON.** Warnings and progress go to stderr, so `scree --json 2>/dev/null`
+2. **stdout is pure JSON.** Warnings and progress go to stderr, so `whisk --json 2>/dev/null`
    always parses. `schema_version` is stable.
 3. **An agent must never call `--apply`.** The `_rm` whitelist stops *path bugs*; it cannot stop a
    correctly-executed deletion that shouldn't have been chosen. Deletion is a human decision.
@@ -230,7 +257,7 @@ returned until that process exits — so `df` can insist the disk is full while 
 for the space. One process sitting on 26 GB of deleted files once cost the author eight hours of
 chasing a phantom.
 
-scree names it. When a single process holds **≥5 GB** in deleted files, `--report` and the summary
+whisk names it. When a single process holds **≥5 GB** in deleted files, `--report` and the summary
 after `--apply` say so, with the size and the process. It stops there: it does not offer to kill
 anything, because ending a running process is your call, not a cleaner's. `--json` carries the raw
 figure as `held_open_deleted_bytes`, unthresholded.
@@ -240,10 +267,10 @@ on an idle Mac (plist caches, Spotlight, widgets), so a total-based limit would 
 your machine legitimately holds more (Docker, a local database, a long-lived browser), raise it:
 
 ```sh
-SCREE_HELD_OPEN_MIN_GB=20 scree --report
+WHISK_HELD_OPEN_MIN_GB=20 whisk --report
 ```
 
-This does not turn scree's reclaim figure into a `df` delta. It still reports what it actually
+This does not turn whisk's reclaim figure into a `df` delta. It still reports what it actually
 deleted; a modest gap between that and `df` remains normal.
 
 ## `--snapshot`: seeing what regrew
@@ -252,26 +279,26 @@ Reclaimed space has a half-life. Build caches come back — a `cargo target/` tr
 tens of GB in under a week — and the usual failure is not missing coverage but that nobody ran
 the tool.
 
-`scree --snapshot` behaves exactly like `--json` and additionally archives the document to
-`~/.cache/scree/snapshots/<UTC-timestamp>.json`. Collecting is cheap; skipping it is
+`whisk --snapshot` behaves exactly like `--json` and additionally archives the document to
+`~/.cache/whisk/snapshots/<UTC-timestamp>.json`. Collecting is cheap; skipping it is
 unrecoverable, because you cannot go back and measure last month. Comparing two is just:
 
 ```sh
-diff <(jq -S . ~/.cache/scree/snapshots/old.json) \
-     <(jq -S . ~/.cache/scree/snapshots/new.json)
+diff <(jq -S . ~/.cache/whisk/snapshots/old.json) \
+     <(jq -S . ~/.cache/whisk/snapshots/new.json)
 ```
 
-To run it weekly, save this as `~/Library/LaunchAgents/com.scree.snapshot.plist` and load it with
-`launchctl load ~/Library/LaunchAgents/com.scree.snapshot.plist`. It only ever reads:
+To run it weekly, save this as `~/Library/LaunchAgents/com.whisk.snapshot.plist` and load it with
+`launchctl load ~/Library/LaunchAgents/com.whisk.snapshot.plist`. It only ever reads:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key>            <string>com.scree.snapshot</string>
+  <key>Label</key>            <string>com.whisk.snapshot</string>
   <key>ProgramArguments</key> <array>
-    <string>/bin/zsh</string><string>-lc</string><string>scree --snapshot &gt;/dev/null</string>
+    <string>/bin/zsh</string><string>-lc</string><string>whisk --snapshot &gt;/dev/null</string>
   </array>
   <key>StartCalendarInterval</key>
   <dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>10</integer></dict>
@@ -282,7 +309,7 @@ To run it weekly, save this as `~/Library/LaunchAgents/com.scree.snapshot.plist`
 ## What it cleans
 
 A short map. The full per-item list, with the reason each item is safe to remove, is in
-[docs/CLEANS.md](docs/CLEANS.md) and `scree --help`.
+[docs/CLEANS.md](docs/CLEANS.md) and `whisk --help`.
 
 - AI/ML tooling: regenerable temp and cache for ComfyUI, Automatic1111, AI CLIs, and MATLAB (logs,
   crash dumps, and caches; the installed runtime, prefs, history, and code are kept). Models,
@@ -299,12 +326,12 @@ A short map. The full per-item list, with the reason each item is safe to remove
   Electron app caches.
 - System: Trash, old DMGs, `.DS_Store`, editor swap files, large project logs.
 
-Scope: scree sticks to dev and ML tooling and does not scan all of `~/Library`. General application
+Scope: whisk sticks to dev and ML tooling and does not scan all of `~/Library`. General application
 and preference cleanup is out of scope; that's a different job with a different trust model.
 
 One dev-tooling item is reported but never cleaned: Xcode simulator runtimes under
 `/Library/Developer/CoreSimulator`. They are frequently the largest single consumer on a Mac that
-has shipped an iOS build, and they sit outside `~`, owned by root. scree refuses to run as root, so
+has shipped an iOS build, and they sit outside `~`, owned by root. whisk refuses to run as root, so
 no flag it has - `--apply` included - can remove a byte of them. `--report` names the tree and hands
 you `xcrun simctl runtime list` / `runtime delete` rather than pretending the space is reclaimable.
 It is deliberately not sized: `du` over that tree took 51s on a 90 GB install, which would either
@@ -316,15 +343,15 @@ Set via environment variables, for example in `~/.zshrc`:
 
 | Variable | Default | Effect |
 |---|---|---|
-| `SCREE_APPLY_DEFAULT` | `false` | `true` makes `--apply` the default (`--dry-run` still forces preview). |
-| `SCREE_IGNORE_ENABLED` | `true` | `false` disables the ignore list entirely (no "Always skip?" prompts; the file is never written or read). |
+| `WHISK_APPLY_DEFAULT` | `false` | `true` makes `--apply` the default (`--dry-run` still forces preview). |
+| `WHISK_IGNORE_ENABLED` | `true` | `false` disables the ignore list entirely (no "Always skip?" prompts; the file is never written or read). |
 | `CACHE_MIN_MB` | `100` | Minimum size in MB for a cache dir to appear in the generic sweep. |
-| `SCREE_PM_TIMEOUT` | `120` | Seconds before a single external package-manager cleanup (brew/npm/yarn/trunk/…) is timed out and skipped, so one hung tool can't freeze the run. |
-| `SCREE_HELD_OPEN_MIN_GB` | `5` | Per-process floor before scree reports a process holding deleted-but-open files. Raise it if your machine legitimately holds more (Docker, a local database, a long-lived browser). |
-| `SCREE_VM_IMAGE_MIN_MB` | `500` | Minimum size (MB) for a VM/container disk image to be listed in `--report`. Report-only; these are never deleted. Exposed mainly so the code path is reachable in tests. |
-| `SCREE_SIZE_TIMEOUT` | `20` | Seconds any single directory-size measurement may take before it is abandoned. The deletion still proceeds; only the reported figure is lost, shown as `unknown`. Stops one stalled tree (a dead network mount, a runaway cache) from holding the whole run. |
-| `SCREE_XCODE_DEVICESUPPORT_KEEP` | `2` | How many iOS/watchOS/tvOS device-support versions to keep. Each is 1-3 GB of debug symbols, re-copied off the device on next connect. Ordered by mtime, not version string. |
-| `SCREE_DEBUG` | unset | Set to any value to trace skipped paths on stderr: globs that matched nothing, guards that fired, ignore-list hits. Preview output only shows what *would* be deleted, so it cannot answer "why didn't it take X?". |
+| `WHISK_PM_TIMEOUT` | `120` | Seconds before a single external package-manager cleanup (brew/npm/yarn/trunk/…) is timed out and skipped, so one hung tool can't freeze the run. |
+| `WHISK_HELD_OPEN_MIN_GB` | `5` | Per-process floor before whisk reports a process holding deleted-but-open files. Raise it if your machine legitimately holds more (Docker, a local database, a long-lived browser). |
+| `WHISK_VM_IMAGE_MIN_MB` | `500` | Minimum size (MB) for a VM/container disk image to be listed in `--report`. Report-only; these are never deleted. Exposed mainly so the code path is reachable in tests. |
+| `WHISK_SIZE_TIMEOUT` | `20` | Seconds any single directory-size measurement may take before it is abandoned. The deletion still proceeds; only the reported figure is lost, shown as `unknown`. Stops one stalled tree (a dead network mount, a runaway cache) from holding the whole run. |
+| `WHISK_XCODE_DEVICESUPPORT_KEEP` | `2` | How many iOS/watchOS/tvOS device-support versions to keep. Each is 1-3 GB of debug symbols, re-copied off the device on next connect. Ordered by mtime, not version string. |
+| `WHISK_DEBUG` | unset | Set to any value to trace skipped paths on stderr: globs that matched nothing, guards that fired, ignore-list hits. Preview output only shows what *would* be deleted, so it cannot answer "why didn't it take X?". |
 | `NO_COLOR` | unset | Set to any value to disable terminal color ([no-color.org](https://no-color.org)). Color is also off when stdout isn't a TTY (e.g. piped), and never appears in `--json` or the deletion log. |
 | `CLICOLOR_FORCE` | unset | Set to `1` to force color even when stdout isn't a TTY. `--json` stays pure JSON regardless. |
 
@@ -334,33 +361,33 @@ plain-text file you can edit by hand. Its lifecycle, and the `--list-ignored` / 
 
 ## Footprint and uninstall
 
-scree's entire on-disk footprint is three locations:
+whisk's entire on-disk footprint is three locations:
 
-- `~/.local/bin/scree`, the script itself (placed there by `install.sh`).
-- `~/.cache/scree/`, created on `--apply`: one `run-<timestamp>.log` per run (the deletion record).
+- `~/.local/bin/whisk`, the script itself (placed there by `install.sh`).
+- `~/.cache/whisk/`, created on `--apply`: one `run-<timestamp>.log` per run (the deletion record).
   Regenerable; pure exhaust.
-- `~/.config/scree/ignore`, created only if you choose "Always skip" at a prompt: your hand-authored
+- `~/.config/whisk/ignore`, created only if you choose "Always skip" at a prompt: your hand-authored
   list of paths to never touch. This is config, so it is treated as yours.
 
 (Honors `XDG_CACHE_HOME` / `XDG_CONFIG_HOME` if set. Read-only modes and previews write nothing.)
 
-To remove scree:
+To remove whisk:
 
 ```sh
-scree --uninstall            # remove the logs + the script; KEEPS your ignore list
-scree --purge                # also remove the ignore list (prints it first)
-scree --uninstall --dry-run  # just show the plan
+whisk --uninstall            # remove the logs + the script; KEEPS your ignore list
+whisk --purge                # also remove the ignore list (prints it first)
+whisk --uninstall --dry-run  # just show the plan
 ```
 
 Following the `apt remove` vs `apt purge` convention, `--uninstall` removes the regenerable logs and
-(when you ran the standard `~/.local/bin/scree` install) the script, but keeps your ignore list and
+(when you ran the standard `~/.local/bin/whisk` install) the script, but keeps your ignore list and
 tells you where it is. `--purge` removes that too, echoing it first so the one irreplaceable file is
 never lost silently. A copy run from somewhere else (a cloned repo, a custom path, or a symlink) is
-never deleted; scree prints the `rm` command for it instead. The fully manual equivalent:
+never deleted; whisk prints the `rm` command for it instead. The fully manual equivalent:
 
 ```sh
-rm ~/.local/bin/scree
-rm -rf ~/.cache/scree ~/.config/scree
+rm ~/.local/bin/whisk
+rm -rf ~/.cache/whisk ~/.config/whisk
 ```
 
 ## Documentation
