@@ -14,6 +14,7 @@ git, configs). Nothing here is deleted without `--apply`.
 Zero-consequence, regenerable junk:
 
 - **Browser update clones**: `*.code_sign_clone` left in temp by Chromium-based browsers during updates.
+  A running browser executes from its clone, so the clone of any running app is kept.
 - **Screenshot staging dirs** and other stale `TMPDIR` leftovers (updater temp, profiler dumps, perf data).
 - **Browser helper render caches** under the per-user darwin cache dir.
 - **Package-manager download caches**: Homebrew (`cleanup`/`autoremove`), npm, pnpm, yarn, pip (all
@@ -31,7 +32,8 @@ Zero-consequence, regenerable junk:
   not answer those prompts.
 - **Old installers** (`.dmg`, `.pkg`, `.iso`, `.xip`) in `~/Downloads`, `~/Desktop`, `~/Documents`, the
   Homebrew download cache and Mail attachments (only > 30 days old **and** > 50 MB; shown before deleting).
-- **Trash** and old iOS device crash logs.
+- **Trash**, only after a typed `y` (`--yes` does not answer; no terminal means it is kept), and iPhone/iPad
+  crash logs older than 7 days.
 - **Time Machine local snapshots**: all but the newest (kept as a safety net). Requires sudo.
 
 ## `--report` only: named, never deleted

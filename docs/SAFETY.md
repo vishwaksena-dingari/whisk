@@ -58,6 +58,15 @@ the single guard that enforces them, and the test suite that proves they hold.
   are delegated to their native uninstaller (which manages its own files), while every path whisk
   removes itself still passes the `_rm` guard below. In all cases nothing deletes without `--apply`,
   and any path on your ignore list is skipped and announced.
+- **Can `--yes` empty my Trash?** No. The Trash is the one Tier 1 item that does not come back on its
+  own, so it is a strict ask: a typed `y` at a terminal, never `--yes`.
+- **Can `--yes` delete my AI-tool or editor data?** No. Claude, Codex, Cursor, VS Code and similar
+  data is asked about with a *strict* prompt: it needs a typed `y` at a terminal, `--yes` does not
+  answer it, and a run with no terminal skips it.
+- **What if an app is open?** Its cache is kept and the run says so (`⊘ … is running`). That covers
+  browser caches, a browser's update clone (a running browser executes from it), Unsloth Studio and
+  the Cowork VM. Right before deleting, `_rm` also keeps any database file another process still has
+  open.
 
 ## The `_rm` safe-root guard
 
@@ -68,22 +77,55 @@ user-space guard), `--models`' `ollama rm`, tools' own collectors (package-manag
 `--scan` (both the per-entry prompts and `--pick`) handing an environment to its native manager
 (conda/uv/sdkmanager/cargo, falling back to `_rm`), a trivial `rmdir` of emptied parent dirs, and
 `--uninstall`/`--purge` removing whisk's own footprint (a fixed set of `$HOME`-relative paths,
-behind its own preview and confirm). Everything else funnels through the guard below:
+behind its own preview and confirm). Everything else funnels through the guard below.
+
+> **Reading the diagrams:** 🟩 deletes · 🟥 refuses · 🟨 asks you · 🟦 prints only · grey dashed = kept and announced.
+> The thick line is the only road to a deletion; dotted lines are the ways off it.
 
 ```mermaid
+---
+config:
+  layout: dagre
+---
 flowchart TD
-    A["_rm(path)"] --> Z{"$DRY_RUN safety flag set?"}
-    Z -- "no (unset)" --> R0[FAIL CLOSED · refuse · nothing deleted]
-    Z -- yes --> B{"empty, '/', or $HOME itself?"}
-    B -- yes --> R1[refuse · warn to stderr]
-    B -- no --> C{"under $HOME, /var-folders, or /tmp?"}
-    C -- no --> R2[refuse path outside safe roots]
-    C -- yes --> IG{"on ignore list?"}
-    IG -- yes --> R3[skip and announce]
-    IG -- no --> D{dry-run / preview?}
-    D -- yes --> P["print: would delete (size)"]
-    D -- no --> E[append path+size to run log] --> F["rm -rf path"]
+    IN(["_rm(path)"]):::io
+    G1{{"DRY_RUN is<br/>true or false?"}}:::check
+    G2{{"unsafe<br/>path?"}}:::check
+    G3{{"download in<br/>progress?"}}:::check
+    G4{{"outside the<br/>safe roots?"}}:::check
+    G5{{"on your<br/>ignore list?"}}:::check
+    G6{{"preview run?"}}:::check
+    G7{{"file open<br/>in an app?"}}:::check
+    RM(["🗑 rm, or --trash<br/>then log it"]):::del
+    XR["⛔ refuse, warn<br/>nothing deleted"]:::refuse
+    SK("⊘ kept, announced"):::skip
+    PV[/"👁 print: would delete"/]:::preview
+
+    IN ==> G1 ==>|yes| G2 ==>|no| G3 ==>|no| G4 ==>|no| G5 ==>|no| G6 ==>|"no (--apply)"| G7 ==>|no| RM
+    G1 -.->|no| XR
+    G2 -.->|yes| XR
+    G4 -.->|yes| XR
+    G3 -.->|yes| SK
+    G5 -.->|yes| SK
+    G7 -.->|yes| SK
+    G6 -.->|yes| PV
+    classDef io      fill:none,stroke:#8c959f,stroke-width:2px
+    classDef check   fill:none,stroke:#8c959f,stroke-width:1.5px
+    classDef step    fill:none,stroke:#8c959f,stroke-width:1.5px
+    classDef preview fill:#0969da,stroke:#54aeff,stroke-width:2px,color:#ffffff
+    classDef ask     fill:#9a6700,stroke:#d4a72c,stroke-width:2px,color:#ffffff
+    classDef del     fill:#1a7f37,stroke:#4ac26b,stroke-width:2px,color:#ffffff
+    classDef refuse  fill:#cf222e,stroke:#ff8182,stroke-width:2px,color:#ffffff
+    classDef skip    fill:#6e7781,stroke:#afb8c1,stroke-width:2px,color:#ffffff,stroke-dasharray:5 4
 ```
+
+*Unsafe* means empty, `/`, `$HOME` itself, a `..` segment, or a control character (a name that cannot
+be logged faithfully). *Outside the safe roots* is judged on the **real** path, with every symlinked
+parent resolved, and also catches a short list of protected paths that are never caches. A path
+whose folder is redirected inside the roots is allowed but announced, and the `removed:` line names
+the resolved path. Deletion comes first and the log line is written only once `rm` succeeded, so the log
+never names something that is still there.
+
 
 **Fail-closed precondition.** The very first thing `_rm` checks is that its safety state (`$DRY_RUN`)
 holds one of exactly two legal values, `true` or `false`. Anything else — unset, empty, or corrupted
@@ -125,14 +167,30 @@ enforced once, consistently, no matter which rule requested the delete.
 When you decline a deletion prompt under `--apply`, whisk offers to remember that choice:
 
 ```mermaid
+---
+config:
+  layout: dagre
+---
 stateDiagram-v2
     [*] --> Prompted: candidate found
-    Prompted --> Deleted: answer y
-    Prompted --> Skipped: answer n
-    Skipped --> Ignored: "Always skip this path?" y
-    Skipped --> Prompted: (asked again next run)
-    Ignored --> Ignored: future runs skip silently (announced as ⊘)
-    Ignored --> Prompted: --unignore path  /  --reset-ignore
+    [*] --> Ignored: --ignore path · --setup
+    Prompted --> Deleted: y
+    Prompted --> Skipped: n
+    Skipped --> Ignored: "Always skip?" y
+    Skipped --> Prompted: asked again next run
+    Ignored --> Ignored: skipped, announced ⊘
+    Ignored --> Prompted: --unignore · --reset-ignore
+    class Prompted ask
+    class Deleted del
+    class Ignored skip
+    classDef io      fill:none,stroke:#8c959f,stroke-width:2px
+    classDef check   fill:none,stroke:#8c959f,stroke-width:1.5px
+    classDef step    fill:none,stroke:#8c959f,stroke-width:1.5px
+    classDef preview fill:#0969da,stroke:#54aeff,stroke-width:2px,color:#ffffff
+    classDef ask     fill:#9a6700,stroke:#d4a72c,stroke-width:2px,color:#ffffff
+    classDef del     fill:#1a7f37,stroke:#4ac26b,stroke-width:2px,color:#ffffff
+    classDef refuse  fill:#cf222e,stroke:#ff8182,stroke-width:2px,color:#ffffff
+    classDef skip    fill:#6e7781,stroke:#afb8c1,stroke-width:2px,color:#ffffff,stroke-dasharray:5 4
 ```
 
 - The ignore file (`~/.config/whisk/ignore`, honoring `XDG_CONFIG_HOME`) is plain text, one absolute
@@ -174,7 +232,12 @@ among other things, that:
 - a numeric env var set to an arithmetic-assignment payload (`(DRY_RUN=0)`) cannot flip a preview
   into a real deletion, while a legitimate numeric override is still honored.
 - held-open byte totals are deduplicated on device+inode, so a file lsof reports once per descriptor
-  and once per mmap is counted once, not many times.
+  and once per mmap is counted once, not many times;
+- a running app's cache and a running browser's update clone are kept, while an idle app's are removed;
+- strict prompts (AI-tool and editor data, the Trash) are not answered by `--yes`, and iPhone crash logs
+  under 7 days old are kept;
+- `--from-plan` deletes only paths `--plan` listed that are still in `plan.txt`, refuses a plan older
+  than 24 hours, and ignores lines added by hand.
 
 If a change breaks any of these, CI fails. That suite is the real safety contract; this page is its
 human-readable summary.

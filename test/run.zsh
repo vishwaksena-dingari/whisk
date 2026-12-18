@@ -591,6 +591,22 @@ HOME="$FIX" TMPDIR="$FIX/T/" STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SC
 [[ ! -e "$FIX/X/com.example.Idle.code_sign_clone" ]] && ok "Tier 1 still removes an idle app's code-sign clone" || bad "idle code-sign clone not removed"
 rm -rf "$FIX"
 
+# 5i18, the Trash is a strict ask (--yes does not empty it; the preview still lists it), and iPhone
+#        crash logs follow the 7-day rule like every other log.
+FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"
+make_stubs "$STUBDIR"
+mkdir -p "$FIX/.Trash/maybe" "$FIX/Library/Logs/CrashReporter/MobileDevice/Phone"
+print keep > "$FIX/.Trash/maybe/f"
+_md="$FIX/Library/Logs/CrashReporter/MobileDevice/Phone"
+print x > "$_md/new.ips"; print x > "$_md/old.ips"; touch -t 202001010000 "$_md/old.ips"
+_o=$(HOME="$FIX" STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" </dev/null 2>&1)
+[[ "$_o" == *"would delete"*".Trash/maybe"* ]] && ok "preview lists the Trash under the strict ask" || bad "preview no longer shows the Trash"
+HOME="$FIX" STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --apply --yes </dev/null >/dev/null 2>&1
+[[ -f "$FIX/.Trash/maybe/f" ]] && ok "--apply --yes does not empty the Trash (strict ask)" || bad "--yes EMPTIED the Trash"
+[[ -f "$_md/new.ips" ]] && ok "an iPhone crash log under 7 days is kept" || bad "deleted a fresh iPhone crash log"
+[[ ! -e "$_md/old.ips" ]] && ok "an iPhone crash log over 7 days is removed" || bad "old iPhone crash log not removed"
+rm -rf "$FIX"
+
 # 5j, THE SAFETY INVARIANT: dry-run / preview COMPUTES the preview but NEVER executes
 #       a destructive command, even sudo-level ones (tmutil snapshot deletion).
 FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"

@@ -318,8 +318,8 @@ TIER 1: Runs always. Regenerable caches, safe to run anytime (large package-mana
      Prints the filename and size before deleting each one.
 
  11. Trash and iOS crash logs
-     Empties ~/.Trash completely.
-     Deletes old iPhone/iPad crash reports from:
+     Asks before emptying ~/.Trash (typed y only; --yes does not answer).
+     Deletes iPhone/iPad crash reports older than 7 days from:
        ~/Library/Logs/CrashReporter/MobileDevice/
 
  12. Time Machine local snapshots (all but latest)
@@ -2463,7 +2463,7 @@ echo "$(c_step "Clearing browser update clones...")"
 # are update artifacts that are supposed to self-delete but often don't. No app list.
 # A running Chromium browser executes FROM its clone (lsof shows the binary open there), so a
 # clone whose app is running is kept: deleting it breaks new helpers/tabs until a restart.
-local _csc
+local _csc; local -a _trash_items
 for _csc in "${BASE}/X/"*.code_sign_clone(N); do
   if _app_running "${${_csc:t}%.code_sign_clone}"; then
     echo "$(c_dim "  ⊘ ${${_csc:t}%.code_sign_clone} is running, its update clone kept (quit it to clear)")"
@@ -2669,10 +2669,17 @@ done < <(find ~/Downloads ~/Desktop ~/Documents ~/Library/Caches/Homebrew/downlo
 if $TRASH_MODE; then
   echo "$(c_step "Skipping empty-Trash (--trash: emptying it now would undo the undo)...")"
 else
-  echo "$(c_step "Emptying trash and old logs...")"
-  _rm ~/.Trash/*
+  # The Trash is the one thing here that does not come back on its own: people park "maybe" files
+  # in it. So it is a strict ask (typed y; --yes does not answer, no terminal = kept), never a sweep.
+  _trash_items=(~/.Trash/*(DN))
+  if (( ${#_trash_items} )); then
+    echo "$(c_step "Trash holds ${#_trash_items} item(s), $(du -sh ~/.Trash 2>/dev/null | cut -f1 | tr -d ' ')...")"
+    _ask "  Empty the Trash? This cannot be undone (stop asking: whisk --ignore ~/.Trash)" ~/.Trash strict \
+      && _rm "${_trash_items[@]}"
+  fi
 fi
-_rm ~/Library/Logs/CrashReporter/MobileDevice/*
+# iPhone/iPad crash logs synced to this Mac: only ones older than 7 days, like every other log.
+_rm ~/Library/Logs/CrashReporter/MobileDevice/**/*(N.m+7)
 
 echo "$(c_step "Pruning old Time Machine snapshots (keeping latest)...")"
 # Keep only date-formatted rows (e.g. 2026-05-31-081452); drops the "Snapshot dates for disk /:"

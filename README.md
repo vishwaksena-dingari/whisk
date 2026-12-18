@@ -74,7 +74,8 @@ protection; they never add deletions. Every category ships with a test that it d
 test that it does not.
 
 **whisk will never:**
-- empty your Trash, or touch a folder you protected with `whisk --ignore`;
+- empty your Trash without a typed `y` (`--yes` does not answer), or touch a folder you protected with
+  `whisk --ignore`;
 - delete AI-tool or editor data (Claude, Codex, Cursor, VS Code, Zed, ...) without a typed `y`; `--yes`
   does not answer those prompts;
 - delete logs or crash reports from the last 7 days, or installers from the last 30 days;
@@ -140,28 +141,52 @@ neither appears in the picker.
 
 ## How a run works
 
-This traces one run: the root check, the read-only branch, and the gates every deletion candidate
-passes through before anything is removed.
+This traces one run: which mode it takes, and the checks every deletion candidate passes before
+anything is removed. (Before any of this, whisk refuses to run as root.)
+
+> **Reading the diagrams:** 🟩 deletes · 🟥 refuses · 🟨 asks you · 🟦 prints only · grey dashed = kept and announced.
+> The thick line is the only road to a deletion; dotted lines are the ways off it.
 
 ```mermaid
+---
+config:
+  layout: dagre
+---
 flowchart TD
-    A([whisk run]) --> B{running as root?}
-    B -- yes --> X[refuse and exit]
-    B -- no --> C{"--report / --json ?"}
-    C -- yes --> R[read-only audit<br/>nothing is deleted] --> Z([exit])
-    C -- no --> D["run selected tiers<br/>(Tier 1 default · --deep · --models · --scan;<br/>--pick = scan picker only)"]
-    D --> E[for each cleanup candidate]
-    E --> F{in ignore list?}
-    F -- yes --> G["⊘ skip and announce"]
-    F -- no --> H[show preview line]
-    H --> I{"--apply given?"}
-    I -- no --> P[preview only<br/>nothing deleted]
-    I -- yes --> J{confirm?}
-    J -- no --> P
-    J -- yes --> K[_rm safe-root guard]
-    K --> L{"path under $HOME / var-folders / tmp ?"}
-    L -- no --> Y[refuse path]
-    L -- yes --> M[delete + log]
+    IN(["▶ whisk"]):::io
+    M{{"which mode?"}}:::check
+    PL("📋 your reviewed<br/>plan.txt only"):::ask
+    C("find candidates"):::step
+    IG{{"ignored, or<br/>its app running?"}}:::check
+    AP{{"--apply?"}}:::check
+    AI{{"AI-tool or<br/>editor data?"}}:::check
+    TY{{"you type y?"}}:::ask
+    G[["🛡 _rm guard<br/>checks the path again"]]:::io
+    RM(["🗑 deleted, logged"]):::del
+    SK("⊘ kept, announced"):::skip
+    PV[/"👁 prints only<br/>deletes nothing"/]:::preview
+
+    IN ==> M
+    M -.->|"--report · --json<br/>--unknown"| PV
+    M ==>|"--apply --from-plan"| PL ==> G
+    M ==>|"default · --deep<br/>--models · --scan"| C ==> IG
+    IG -.->|yes| SK
+    IG ==>|no| AP
+    AP -.->|no| PV
+    AP ==>|yes| AI
+    AI ==>|no| G
+    AI ==>|yes| TY
+    TY ==>|y| G
+    TY -.->|"no · --yes"| SK
+    G ==> RM
+    classDef io      fill:none,stroke:#8c959f,stroke-width:2px
+    classDef check   fill:none,stroke:#8c959f,stroke-width:1.5px
+    classDef step    fill:none,stroke:#8c959f,stroke-width:1.5px
+    classDef preview fill:#0969da,stroke:#54aeff,stroke-width:2px,color:#ffffff
+    classDef ask     fill:#9a6700,stroke:#d4a72c,stroke-width:2px,color:#ffffff
+    classDef del     fill:#1a7f37,stroke:#4ac26b,stroke-width:2px,color:#ffffff
+    classDef refuse  fill:#cf222e,stroke:#ff8182,stroke-width:2px,color:#ffffff
+    classDef skip    fill:#6e7781,stroke:#afb8c1,stroke-width:2px,color:#ffffff,stroke-dasharray:5 4
 ```
 
 Nearly every candidate goes through the same gates: the ignore list, the preview/apply gate, an
@@ -236,15 +261,35 @@ $ whisk --report
 This shows how each model gets sorted into one bucket or the other.
 
 ```mermaid
-flowchart TD
-    HF[HuggingFace hub] --> N
-    OL["Ollama (ollama list)"] --> N
-    LM["LM Studio model dirs"] --> N
-    PT[PyTorch hub checkpoints] --> N
-    N["normalize each model<br/>family+size key · quant · variant"] --> Grp[group by family+size]
-    Grp --> Cnf{"≥2 known quants<br/>OR ≥2 variants?"}
-    Cnf -- yes --> Rel["RELATED variants<br/>different build · NOT counted"]
-    Cnf -- no --> Tru["TRUE duplicates<br/>reclaim = total - largest copy"]
+---
+config:
+  layout: dagre
+---
+flowchart LR
+    HF(["Hugging Face"]):::io
+    OL(["Ollama"]):::io
+    LM(["LM Studio"]):::io
+    PT(["PyTorch hub"]):::io
+    N("normalize each model<br/>family+size · quant · variant"):::step
+    Q{{"same family+size:<br/>≥2 known quants<br/>or ≥2 variants?"}}:::check
+    R("≠ related variants<br/>different builds<br/>not counted"):::skip
+    T[/"👁 true duplicates<br/>reclaim = total − largest"/]:::preview
+
+    HF --> N
+    OL --> N
+    LM --> N
+    PT --> N
+    N --> Q
+    Q -.->|yes| R
+    Q -->|no| T
+    classDef io      fill:none,stroke:#8c959f,stroke-width:2px
+    classDef check   fill:none,stroke:#8c959f,stroke-width:1.5px
+    classDef step    fill:none,stroke:#8c959f,stroke-width:1.5px
+    classDef preview fill:#0969da,stroke:#54aeff,stroke-width:2px,color:#ffffff
+    classDef ask     fill:#9a6700,stroke:#d4a72c,stroke-width:2px,color:#ffffff
+    classDef del     fill:#1a7f37,stroke:#4ac26b,stroke-width:2px,color:#ffffff
+    classDef refuse  fill:#cf222e,stroke:#ff8182,stroke-width:2px,color:#ffffff
+    classDef skip    fill:#6e7781,stroke:#afb8c1,stroke-width:2px,color:#ffffff,stroke-dasharray:5 4
 ```
 
 Duplicate detection is report-only. Matching is by normalized name, so a `Q4` is never treated as a
@@ -373,7 +418,7 @@ A short map. The full per-item list, with the reason each item is safe to remove
 - Apple/Xcode: DerivedData, iOS simulators, Library caches, Metal and Clang caches.
 - Editors: VS Code-family stale extension versions (read from each editor's own `.obsolete`), plus
   Electron app caches.
-- System: Trash, old DMGs, `.DS_Store`, editor swap files, large project logs.
+- System: Trash (asks first), old DMGs, `.DS_Store`, editor swap files, large project logs.
 
 Scope: whisk sticks to dev and ML tooling and does not scan all of `~/Library`. General application
 and preference cleanup is out of scope; that's a different job with a different trust model.
@@ -402,6 +447,7 @@ Set via environment variables, for example in `~/.zshrc`:
 | `WHISK_EXTRA_SCAN_DIRS` | unset | Extra project roots for the `--deep` git gc step, colon-separated like `PATH` (e.g. `~/work:~/code`). |
 | `WHISK_SIZE_TIMEOUT` | `20` | Seconds any single directory-size measurement may take before it is abandoned. The deletion still proceeds; only the reported figure is lost, shown as `unknown`. Stops one stalled tree (a dead network mount, a runaway cache) from holding the whole run. |
 | `WHISK_XCODE_DEVICESUPPORT_KEEP` | `2` | How many iOS/watchOS/tvOS device-support versions to keep. Each is 1-3 GB of debug symbols, re-copied off the device on next connect. Ordered by mtime, not version string. |
+| `WHISK_UNKNOWN_MIN_MB` | `500` | Smallest folder (MB) that `--unknown` lists. Report-only. |
 | `WHISK_DEBUG` | unset | Set to any value to trace skipped paths on stderr: globs that matched nothing, guards that fired, ignore-list hits. Preview output only shows what *would* be deleted, so it cannot answer "why didn't it take X?". |
 | `NO_COLOR` | unset | Set to any value to disable terminal color ([no-color.org](https://no-color.org)). Color is also off when stdout isn't a TTY (e.g. piped), and never appears in `--json` or the deletion log. |
 | `CLICOLOR_FORCE` | unset | Set to `1` to force color even when stdout isn't a TTY. `--json` stays pure JSON regardless. |

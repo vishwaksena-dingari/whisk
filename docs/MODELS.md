@@ -22,15 +22,31 @@ maps where models hide and explains exactly how whisk decides what is a true dup
 A *logical* model (say, Llama-3-8B-Instruct) becomes *physical* copies scattered across tools:
 
 ```mermaid
-flowchart TD
-    Disk([your disk]) --> HF["~/.cache/huggingface/hub<br/>models--meta-llama--Meta-Llama-3-8B-Instruct"]
-    Disk --> OL["~/.ollama/models<br/>(content-addressed blobs) · llama3:8b"]
-    Disk --> LM["~/.lmstudio/models<br/>publisher/Meta-Llama-3-8B-Instruct-GGUF/"]
-    Disk --> PT["~/.cache/torch/hub/checkpoints"]
-    HF --> One{{"one logical model<br/>llama-8b"}}
-    OL --> One
-    LM --> One
-    One --> Note["N physical copies, often several GB each"]
+---
+config:
+  layout: dagre
+---
+flowchart LR
+    HF("~/.cache/huggingface/hub<br/>models--meta-llama--…-8B-Instruct"):::step
+    OL("~/.ollama/models<br/>blobs · llama3:8b"):::step
+    LM("~/.lmstudio/models<br/>…-8B-Instruct-GGUF/"):::step
+    PT("~/.cache/torch/hub<br/>checkpoints"):::step
+    ONE(["one logical model<br/>llama-8b"]):::io
+    NOTE[/"👁 N physical copies<br/>often GBs each"/]:::preview
+
+    HF --> ONE
+    OL --> ONE
+    LM --> ONE
+    PT --> ONE
+    ONE --> NOTE
+    classDef io      fill:none,stroke:#8c959f,stroke-width:2px
+    classDef check   fill:none,stroke:#8c959f,stroke-width:1.5px
+    classDef step    fill:none,stroke:#8c959f,stroke-width:1.5px
+    classDef preview fill:#0969da,stroke:#54aeff,stroke-width:2px,color:#ffffff
+    classDef ask     fill:#9a6700,stroke:#d4a72c,stroke-width:2px,color:#ffffff
+    classDef del     fill:#1a7f37,stroke:#4ac26b,stroke-width:2px,color:#ffffff
+    classDef refuse  fill:#cf222e,stroke:#ff8182,stroke-width:2px,color:#ffffff
+    classDef skip    fill:#6e7781,stroke:#afb8c1,stroke-width:2px,color:#ffffff,stroke-dasharray:5 4
 ```
 
 | Tool | Where it stores models | How whisk enumerates it |
@@ -58,10 +74,27 @@ Each model name is reduced to three things:
 Models that share a family+size key are grouped, then split:
 
 ```mermaid
-flowchart TD
-    G["group: same family+size<br/>(e.g. all 'llama-8b')"] --> C{"within the group:<br/>≥2 known quants OR ≥2 variants?"}
-    C -- yes --> R["RELATED variants<br/>e.g. Q4 vs Q8, or base vs instruct<br/>NOT interchangeable · NO reclaim claimed"]
-    C -- no --> T["TRUE duplicates<br/>same build in 2+ tools<br/>reclaim = total - largest copy"]
+---
+config:
+  layout: dagre
+---
+flowchart LR
+    G("group: same family+size<br/>e.g. all llama-8b"):::step
+    C{{"≥2 known quants<br/>or ≥2 variants?"}}:::check
+    R("≠ related variants<br/>Q4 vs Q8 · base vs instruct<br/>no reclaim claimed"):::skip
+    T[/"👁 true duplicates<br/>same build in 2+ tools<br/>reclaim = total − largest"/]:::preview
+
+    G --> C
+    C -.->|yes| R
+    C -->|no| T
+    classDef io      fill:none,stroke:#8c959f,stroke-width:2px
+    classDef check   fill:none,stroke:#8c959f,stroke-width:1.5px
+    classDef step    fill:none,stroke:#8c959f,stroke-width:1.5px
+    classDef preview fill:#0969da,stroke:#54aeff,stroke-width:2px,color:#ffffff
+    classDef ask     fill:#9a6700,stroke:#d4a72c,stroke-width:2px,color:#ffffff
+    classDef del     fill:#1a7f37,stroke:#4ac26b,stroke-width:2px,color:#ffffff
+    classDef refuse  fill:#cf222e,stroke:#ff8182,stroke-width:2px,color:#ffffff
+    classDef skip    fill:#6e7781,stroke:#afb8c1,stroke-width:2px,color:#ffffff,stroke-dasharray:5 4
 ```
 
 - A **true duplicate** is the same build sitting in two or more tools. Keeping one is safe, so

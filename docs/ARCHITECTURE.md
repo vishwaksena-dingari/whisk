@@ -22,10 +22,14 @@ a few lines, you can understand what the program does before reading a single li
 ```zsh
 main() {
   (( ${@[(I)--uninstall]} || ${@[(I)--purge]} )) && _uninstall "$@"   # --purge implies uninstall; handled first
+  run_from_plan   # exits after applying (or previewing) a saved plan
   run_report      # read-only; exits the script if --report/--json
+  run_unknown     # read-only; exits the script if --unknown
   if ! $PICK; then
+    _is_ai_tool _ >/dev/null   # read installed AI apps' bundle ids once, before any sweep
     clean_tier1     # always-safe caches
     clean_deep      # Tier 2 (self-guards on $DEEP)
+    clean_cowork_vm # strict ask; every run if unused 30+ days, else --deep only
     clean_models    # self-guards on $MODELS
   fi
   run_scan        # self-guards on $SCAN; under --pick this is the sole deleter (one fzf picker per category)
@@ -48,31 +52,46 @@ conda/uv/sdkmanager/cargo, with an `_rm` fallback.)
 ## The tier model
 
 whisk's behavior is organized into tiers and modes. Tier 1 always runs; everything else is opt-in
-via a flag. The read-only modes (`--report`, `--json`) are a separate branch that never deletes, and
-`--pick` is interactive-only: it skips the batch tiers and runs only the scan picker.
+via a flag. The read-only modes (`--report`, `--json`, `--unknown`) are a separate branch that never
+deletes. `--apply --from-plan` is its own branch too: no scan, only the reviewed `plan.txt`, every
+path through `_rm`. `--pick` is interactive-only: it skips the batch tiers and runs only the scan
+picker.
 
 ```mermaid
+---
+config:
+  layout: dagre
+---
 flowchart TD
-    Start([whisk invoked]) --> RO{"--report / --json ?"}
-    RO -- yes --> Audit[read-only audit / inventory<br/>deletes nothing] --> End([exit])
-    RO -- no --> PK{"--pick ?"}
-    PK -- yes --> Pick["scan picker only<br/>(interactive · skips Tier 1/2/models)"] --> Res
-    PK -- no --> T1["Tier 1, always-safe caches<br/>(runs every time)"]
-    T1 --> D{"--deep ?"}
-    D -- yes --> T2["Tier 2, aggressive caches<br/>(Library caches, Xcode, Docker prune, git gc)"]
-    D -- no --> M
-    T2 --> M{"--models ?"}
-    M -- yes --> Mdl["interactive LLM/ML weight cleanup"]
-    M -- no --> S
-    Mdl --> S{"--scan ?"}
-    S -- yes --> Scan["project-artifact scan<br/>+ orphaned tools + generic cache sweep"]
-    S -- no --> Res
-    Scan --> Res[report freed space]
-    Res --> End
+    IN(["▶ whisk"]):::io
+    M{{"which mode?"}}:::check
+    RO[/"👁 read-only<br/>deletes nothing"/]:::preview
+    PL("📋 reviewed plan<br/>only, no scan"):::ask
+    PK("one picker<br/>per category"):::ask
+    T1(["Tier 1 · always<br/>regenerable caches"]):::del
+    T2(["Tier 2 · --deep<br/>bigger caches, a rebuild"]):::del
+    CW("Cowork VM<br/>typed y only"):::ask
+    MD("--models<br/>asks once per tool"):::ask
+    SC("--scan<br/>asks per item"):::ask
+    RES(["report storage freed"]):::io
+
+    IN ==> M
+    M -.->|"--report<br/>--json<br/>--unknown"| RO
+    M ==>|"--from-plan"| PL ==> RES
+    M ==>|"--scan --pick"| PK ==> RES
+    M ==>|default| T1 ==> T2 ==> CW ==> MD ==> SC ==> RES
+    classDef io      fill:none,stroke:#8c959f,stroke-width:2px
+    classDef check   fill:none,stroke:#8c959f,stroke-width:1.5px
+    classDef step    fill:none,stroke:#8c959f,stroke-width:1.5px
+    classDef preview fill:#0969da,stroke:#54aeff,stroke-width:2px,color:#ffffff
+    classDef ask     fill:#9a6700,stroke:#d4a72c,stroke-width:2px,color:#ffffff
+    classDef del     fill:#1a7f37,stroke:#4ac26b,stroke-width:2px,color:#ffffff
+    classDef refuse  fill:#cf222e,stroke:#ff8182,stroke-width:2px,color:#ffffff
+    classDef skip    fill:#6e7781,stroke:#afb8c1,stroke-width:2px,color:#ffffff,stroke-dasharray:5 4
 ```
 
 - **Tier 1 (always):** regenerable caches with zero consequences (browser update clones, package
-  manager caches, temp files, Trash). Safe to run anytime.
+  manager caches, temp files, Trash). Safe to run anytime. Caches of running apps are kept.
 - **Tier 2 (`--deep`):** caches with a real but minor cost (a rebuild, a re-download). Library
   caches, Xcode DerivedData, Docker prune, large-repo `git gc`, etc.
 - **`--models`:** interactive removal of LLM/ML weights, **per tool** (lists a tool's models, then one
@@ -92,8 +111,8 @@ The exact items in each tier are inventoried in [CLEANS.md](CLEANS.md), and the 
 ## How a deletion flows
 
 Whatever requests a delete, it always passes the same gates: the **ignore list** check, the
-**preview→apply** gate, an optional **confirmation** (interactive modes), and the central **`_rm`
-safe-root guard**. That guard and the full run flow are diagrammed in
+**preview→apply** gate, an optional **confirmation** (interactive modes; AI-tool and editor data use a
+*strict* confirmation that `--yes` cannot answer), and the central **`_rm` safe-root guard**. That guard and the full run flow are diagrammed in
 [SAFETY.md](SAFETY.md#the-_rm-safe-root-guard) and the [main README](../README.md#how-a-run-works).
 Routing every path deletion through one guarded primitive is what lets dozens of independent cleanup
 rules stay safe without each re-implementing the safety checks. (The `--scan --pick` picker may hand
@@ -122,12 +141,35 @@ Adding support for a new tool means adding a *scanner*: a small block that finds
 and offers them for deletion. The shape is consistent:
 
 ```mermaid
-flowchart LR
-    A[detect: does the tool exist?<br/>existence check, never assume] --> B[enumerate candidate paths<br/>regenerable cache/artifacts only]
-    B --> C{is it user data?<br/>weights / outputs / history}
-    C -- yes --> K[KEEP · report only]
-    C -- no --> P[preview line]
-    P --> R["delete via _rm (never raw rm)"]
+---
+config:
+  layout: dagre
+---
+flowchart TD
+    A{{"tool installed?<br/>existence check"}}:::check
+    B("list regenerable<br/>paths only"):::step
+    C{{"user data?<br/>weights · outputs · history"}}:::check
+    D{{"its app<br/>running?"}}:::check
+    E{{"AI-tool or<br/>editor data?"}}:::check
+    S{{"strict ask<br/>typed y only"}}:::ask
+    K("⊘ keep, say why"):::skip
+    G(["🗑 _rm deletes<br/>never raw rm"]):::del
+
+    A ==>|yes| B ==> C
+    C -.->|yes| K
+    C ==>|no| D
+    D -.->|yes| K
+    D ==>|no| E
+    E ==>|no| G
+    E ==>|yes| S ==>|y| G
+    classDef io      fill:none,stroke:#8c959f,stroke-width:2px
+    classDef check   fill:none,stroke:#8c959f,stroke-width:1.5px
+    classDef step    fill:none,stroke:#8c959f,stroke-width:1.5px
+    classDef preview fill:#0969da,stroke:#54aeff,stroke-width:2px,color:#ffffff
+    classDef ask     fill:#9a6700,stroke:#d4a72c,stroke-width:2px,color:#ffffff
+    classDef del     fill:#1a7f37,stroke:#4ac26b,stroke-width:2px,color:#ffffff
+    classDef refuse  fill:#cf222e,stroke:#ff8182,stroke-width:2px,color:#ffffff
+    classDef skip    fill:#6e7781,stroke:#afb8c1,stroke-width:2px,color:#ffffff,stroke-dasharray:5 4
 ```
 
 Checklist for a new scanner:
@@ -140,9 +182,11 @@ Checklist for a new scanner:
    and the dry-run/preview behavior for free.
 4. **Prefer a structural rule** (a marker file, a canonical subfolder name) over hardcoding an app
    name, so the scanner generalizes.
-5. **Add a fixture test** in `test/run.zsh` proving it deletes the cache but keeps adjacent user
+5. **Keep what is in use.** Skip a cache whose app is running (`_app_running` reads `lsappinfo`
+   once), and pass `strict` to `_ask` for AI-tool or editor data so `--yes` cannot answer for the user.
+6. **Add a fixture test** in `test/run.zsh` proving it deletes the cache but keeps adjacent user
    data. The suite is the safety contract; a scanner isn't done until it's covered.
-6. **Support `--pick` if the section deletes per-path.** Guard the per-item loop with
+7. **Support `--pick` if the section deletes per-path.** Guard the per-item loop with
    `if $_COLLECT; then _register <type> <category> <hint> <note> <paths…>; else <existing loop>; fi`.
    `_COLLECT` is true only under `--pick` + `fzf` + `--apply`; the registered items surface in the
    one `_run_picker`. Use `type` `rm` for a plain delete, or `conda`/`uv`/`android`/`cargo` to route
@@ -153,7 +197,7 @@ Checklist for a new scanner:
 Direction for future versions (not yet built):
 
 - **Report-driven, per-model removal.** Today `--models` removes weights *per tool* (clear all of
-  Ollama, wipe the whole HuggingFace cache). The cross-tool duplicate report (see
+  Ollama, wipe the whole HuggingFace cache), so removing one Hugging Face model is still a manual job. The cross-tool duplicate report (see
   [MODELS.md](MODELS.md)) identifies *individual* redundant copies but has no removal path that acts
   on them. The planned design: a safe, dedup-guided selector that offers only the provably-redundant
   copies and **never the last copy of a model**, plus per-model selection for the curated libraries

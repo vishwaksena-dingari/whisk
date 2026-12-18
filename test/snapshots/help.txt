@@ -211,8 +211,8 @@ TIER 1: Runs always. Regenerable caches, safe to run anytime (large package-mana
      Prints the filename and size before deleting each one.
 
  11. Trash and iOS crash logs
-     Empties ~/.Trash completely.
-     Deletes old iPhone/iPad crash reports from:
+     Asks before emptying ~/.Trash (typed y only; --yes does not answer).
+     Deletes iPhone/iPad crash reports older than 7 days from:
        ~/Library/Logs/CrashReporter/MobileDevice/
 
  12. Time Machine local snapshots (all but latest)
