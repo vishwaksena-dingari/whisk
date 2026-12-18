@@ -5,7 +5,7 @@
 <h1 align="center">whisk</h1>
 
 <p align="center">
-  <b>Safe disk cleanup for developer and ML Macs.</b><br>
+  <b>Clean dev and ML junk off your Mac.</b><br>
   Preview first. Nothing is deleted without <code>--apply</code>.
 </p>
 
@@ -25,7 +25,9 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-> Formerly **scree** (and **dehoard**). Old links redirect, and an existing ignore list and settings carry over automatically.
+> **Disclaimer:** whisk deletes files. It is provided "as is", without warranty ([MIT](LICENSE)).
+> Always read the preview before you pass `--apply`, keep a backup of anything you can't replace, and
+> use it at your own risk. See [Safety contract](#safety-contract).
 
 A disk-space cleaner for macOS, aimed at developers and ML engineers. It removes the regenerable
 junk that piles up in dev and ML toolchains (caches, virtual environments, build artifacts, Docker
@@ -65,6 +67,25 @@ whisk runs `rm`, so here is what it guarantees before you run anything.
 - Provided "as is", without warranty ([MIT](LICENSE)). The safeguards are real, but you run it on your
   own machine and you are responsible for what you delete. Preview first.
 
+**What whisk is allowed to delete.** By default, only something a known owner rebuilds on its own, with
+evidence on disk naming that owner: a known path, the owner's own cleaner (`npm cache clean`,
+`brew cleanup`, `xcrun simctl`), or a project manifest. Discovery rules may find, report and widen
+protection; they never add deletions. Every category ships with a test that it deletes and a decoy
+test that it does not.
+
+**whisk will never:**
+- empty your Trash, or touch a folder you protected with `whisk --ignore`;
+- delete AI-tool or editor data (Claude, Codex, Cursor, VS Code, Zed, ...) without a typed `y`; `--yes`
+  does not answer those prompts;
+- delete logs or crash reports from the last 7 days, or installers from the last 30 days;
+- rewrite or strip application binaries, or uninstall apps;
+- delete experiment records or environments you created (wandb runs, conda envs, model weights)
+  without asking;
+- send anything off your Mac.
+
+Want to know what it does not clean yet? `whisk --unknown` lists big folders no rule names. It only
+reports.
+
 The guard diagram and the test suite behind these claims are in [docs/SAFETY.md](docs/SAFETY.md).
 
 ---
@@ -96,7 +117,16 @@ whisk --report                          # fast map: biggest dirs, reclaimable ca
 whisk --deep --models --scan --dry-run  # exhaustive preview: every item that would be deleted, deletes nothing
 whisk --apply                           # reclaim the always-safe Tier 1
 whisk --scan --pick --apply             # pick interactively which project artifacts to delete
+whisk --ignore ~/Developer/thesis       # protect a folder: whisk never touches it or anything inside
+whisk --plan                            # preview AND save the list to ~/.cache/whisk/plan.txt
+whisk --apply --from-plan               # delete only what that reviewed list still holds
 ```
+
+On the first run in a terminal, whisk asks which folders it must never touch (`whisk --setup` asks
+again any time). With `--plan` you review the exact list first: delete a line from `plan.txt` to keep
+that path. `--from-plan` does no new scan and re-runs every safety check before deleting; a line
+added by hand is ignored, so a plan can only shrink, and a plan older than 24 hours is refused. Tool
+commands such as `brew cleanup` are not files, so a plan never runs them.
 
 If you downloaded the single script instead of installing it, run `./whisk.sh` in place of `whisk`.
 Flags combine in any order, and without `--apply` (or with `--dry-run`) any combination only previews.
@@ -165,6 +195,8 @@ still passes the safe-root guard; environment managers (conda/uv/Android/Rust) u
 | `whisk --trash` | Move deletions to `~/.Trash` instead of removing them, so they can be restored. Frees nothing until you empty the Trash; reported separately from "Storage freed". |
 | `whisk --dry-run` | Force preview even with `--apply` (the safe default, made explicit). |
 | `whisk --yes` / `-y` | Auto-confirm prompts. Combine with `--apply`; use with care. |
+| `whisk --ignore <path>` / `--setup` | Protect a folder (and everything inside it) up front; `--setup` asks for several at once, and runs by itself on the first interactive run. |
+| `whisk --plan` / `--apply --from-plan` | Save the preview as an editable list, then delete only what is still on it. No new scan; every guard re-runs; hand-added lines are ignored; plans expire after 24 hours. |
 | `whisk --list-ignored` / `--unignore <path>` / `--reset-ignore` | Manage the always-skip ignore list. |
 | `whisk --uninstall` | Remove whisk: the deletion logs (`~/.cache/whisk`) and the script. Keeps your ignore list. Preview-first; `--dry-run` to see the plan, `--yes` to skip the prompt. |
 | `whisk --purge` | Like `--uninstall`, but also removes your ignore list (`~/.config/whisk`), printing it first. |
@@ -247,8 +279,24 @@ The contract for an agent is exactly three rules:
 1. **`--json` is read-only.** It deletes nothing. Safe to run unattended.
 2. **stdout is pure JSON.** Warnings and progress go to stderr, so `whisk --json 2>/dev/null`
    always parses. `schema_version` is stable.
-3. **An agent must never call `--apply`.** The `_rm` whitelist stops *path bugs*; it cannot stop a
+3. **An agent must never decide to `--apply`.** The `_rm` whitelist stops *path bugs*; it cannot stop a
    correctly-executed deletion that shouldn't have been chosen. Deletion is a human decision.
+
+### Reviewing a cleanup with an AI assistant (optional)
+
+An assistant is useful as a second reader of the preview: it can notice that a cache belongs to a
+project you still use, or that a model is one your own scripts load. It should not be the one that
+decides. whisk's rules are fixed and tested; a model's answer can vary from run to run and can be
+confidently wrong, and a deletion cannot be undone. The workflow that keeps the person in charge:
+
+1. **Ask first.** The assistant asks you which folders whisk must never touch and adds each with
+   `whisk --ignore <path>`. (A non-interactive first run prints this reminder for exactly this case.)
+2. **Plan.** It runs `whisk --plan` (plus `--deep`, `--scan` or `--models` if you want them) and reads
+   `~/.cache/whisk/plan.txt`.
+3. **Flag.** It removes any line that looks like your work and tells you why. Removing a line is
+   always safe; adding one does nothing, because `--from-plan` only deletes paths whisk listed.
+4. **You approve.** It shows you the remaining list and waits for an explicit yes.
+5. **Apply.** You run `whisk --apply --from-plan` (or tell the assistant to) within 24 hours.
 
 ## When `df` disagrees with the number
 

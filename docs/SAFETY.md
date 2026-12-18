@@ -143,7 +143,12 @@ stateDiagram-v2
   during `--report`, `--dry-run`, or a bare preview.
 - Every skip is **announced** (`⊘ always-skip`), nothing is silently bypassed, and if the list has
   any entries, whisk says so at startup.
+- Add a folder up front with `--ignore <path>` (or `--setup`, which the first interactive run asks
+  for). `$HOME` itself is refused, since it would protect everything.
 - Manage it with `--list-ignored`, `--unignore <path>`, `--reset-ignore`, or by editing the file.
+- `--from-plan` deletes only paths that `--plan` listed AND that are still in `plan.txt`, each through
+  the same `_rm` guards. A line added to the plan by hand or by a model is ignored, so a plan can
+  only shrink. Plans older than 24 hours are refused.
 - Set `WHISK_IGNORE_ENABLED=false` to disable the feature entirely (no prompts, file never
   read/written).
 

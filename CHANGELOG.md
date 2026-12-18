@@ -1,29 +1,66 @@
 # Changelog
 
-All notable changes to `whisk` (named `scree` until 0.3.0, and `dehoard` before that) are documented here.
+All notable changes to `whisk` are documented here. Before 0.3.0 it was called `dehoard`, then `scree`;
+the older entries below use those names.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions follow [SemVer](https://semver.org/).
 
-## [0.3.0]: 2026-12-10
+## [0.3.0]: Unreleased
+
+### Deletion changes
+New things a run can delete in this release (each behind the flag or prompt shown):
+- Default run: crash reports older than 7 days; Google updater rotated `*.old` files; Xcode's cache
+  under `--deep` (it was skipped by mistake because "code" matched inside "Xcode").
+- Typed `y` only: the Claude Cowork VM (every run once unused 30+ days, otherwise `--deep`), unused
+  simulator runtimes (`--deep`).
+- `--scan` only: framework build caches (`.next`, `.nuxt`, `.svelte-kit`, `.angular`, `.astro`,
+  `.turbo`, `.parcel-cache`, `.zig-cache`).
+- Now protected: caches of more AI tools (Zed, Warp, Copilot, Gemini, Cline, Kiro, LM Studio, ChatGPT)
+  and caches named by an installed AI app's bundle id (Cursor's `com.todesktop.*`), which `--deep`
+  used to wipe; caches of apps that are running.
+- Now protected in `--scan`: the >100 MB cache catch-all skips caches of running apps and asks a typed
+  `y` for AI-app caches (it offered Cursor's update cache); envs, `node_modules`, build output and logs
+  inside dot-folders at the top of `~` (installed tools' runtimes, not projects); LevelDB `*.log`
+  files (a browser database's write-ahead log, not a log).
+- `--scan`: Unsloth Studio's uv download cache and logs (skipped while Studio runs).
 
 ### Changed
-- **Renamed to `whisk`.** The command, script (`whisk.sh`), repo, config dir (`~/.config/whisk`) and
-  environment variables (`WHISK_*`) all use the new name. Nothing breaks on upgrade: an existing
-  `~/.config/scree` or `~/.config/dehoard` ignore list is moved over on the first run, old `SCREE_*`
-  variables still apply when the `WHISK_*` one is unset, and the installer turns an old installed
-  `scree` / `dehoard` command into an alias for `whisk`.
+- **Renamed to `whisk`** (previously `dehoard`, then `scree`). The command, script (`whisk.sh`), repo,
+  config dir (`~/.config/whisk`) and environment variables (`WHISK_*`) all use the new name. Old
+  names, their settings and their config folders are not carried over.
 
 ### Added
+- **Protected folders.** `whisk --ignore <path>` protects a folder and everything inside it before
+  whisk ever offers to clean it. The first interactive run asks which folders are off-limits
+  (`--setup` asks again any time). A non-interactive first run prints a reminder for whoever is
+  driving it, script or AI assistant, to ask the person first.
+- **Reviewed plans.** `whisk --plan` previews and saves every would-delete path to
+  `~/.cache/whisk/plan.txt`. `whisk --apply --from-plan` deletes only what is still on that list:
+  no new scan, every guard re-checked, hand-added lines ignored, plans older than 24 hours refused.
 - **Default-mode cleaners for regenerable data the default run used to miss:** Apple service caches
   (Maps tiles, Media Services, Spotlight suggestions, Help), browser disk caches for Chrome, Brave,
   Edge, Arc, Vivaldi, Opera and Firefox (each skipped while that browser runs; profiles never
   touched), Google updater download payloads, the Clang module cache (skipped while clang/clangd
-  runs), `~/.zcompdump*`, npm debug logs, and `*.log` files older than 7 days.
+  runs), the GitHub CLI API cache (auth in `~/.config/gh` untouched), `~/.zcompdump*`, npm debug
+  logs, and `*.log` files older than 7 days.
 - **AI coding tools and editors ask first.** Claude, Codex, Cursor, Antigravity, VS Code, Windsurf and
   OpenCode logs and caches are listed per tool in `--scan`, never removed by the default batch, and
   their prompts ignore `--yes`: only a typed `y` deletes them.
-- Logo and social preview image (`assets/`).
+- **Unused simulator runtimes.** `--deep` lists runtimes no simulator device uses (4-9 GB each)
+  and removes each through `xcrun simctl runtime delete` after a typed `y`.
+- **Claude Cowork VM.** The Claude desktop app's Cowork VM (about 10+ GB) is offered with its size
+  and last-write date, behind a typed `y`: in every run once unused 30+ days, otherwise under `--deep`.
+- Crash reports (`.ips`, `.crash`, `.diag`, `.spin`, `.hang`) older than 7 days are cleared with old logs.
+- `--scan` build-output batch also offers framework and bundler caches: `.next`, `.nuxt`, `.svelte-kit`,
+  `.angular`, `.astro`, `.turbo`, `.parcel-cache`, `.zig-cache`.
+- Logo (a whisk broom with sparkles) and social preview image (`assets/`).
+- README: a visible disclaimer near the top, and an optional AI-assisted review workflow.
 
 ### Fixed
+- `--models` / `--report` sized Hugging Face models stored in a shared `hub/blobs` folder as ~0
+  (two 8 GB models were invisible); sizes now follow the snapshot links.
+- `--unknown` hid any folder whose name appeared anywhere in the script, comments included.
+- `--deep` deleted AI-tool and editor caches inside `~/Library/Caches` (for example Cursor's compile
+  cache) without asking. They are now left for `--scan`, which asks.
 - `--deep` ran `git gc` on repos in the always-skip list. It now honors the list like every other step.
 - LM Studio MLX models (safetensors, no .gguf) are found, sized and deleted. Before, the prompt
   showed their size but deleted nothing, and the duplicate finder missed them.

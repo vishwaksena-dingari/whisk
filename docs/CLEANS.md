@@ -18,7 +18,7 @@ Zero-consequence, regenerable junk:
 - **Browser helper render caches** under the per-user darwin cache dir.
 - **Package-manager download caches**: Homebrew (`cleanup`/`autoremove`), npm, pnpm, yarn, pip (all
   Python versions), uv, bun, trunk. Your installed packages are not removed, only cached downloads.
-- **Language tool caches**: node-gyp, npx binary cache, Node compile cache, fontconfig, CPAN,
+- **Language tool caches**: node-gyp, npx binary cache, Node compile cache, fontconfig, GitHub CLI API cache, CPAN,
   Selenium drivers, Gradle, Maven (`~/.m2/repository`), NuGet, Go module cache, Cargo download caches.
 - **Jupyter** `.ipynb_checkpoints` (not your notebooks).
 - **Apple service caches**: Maps tiles (`GeoServices`), Media Services, Spotlight suggestions (`parsecd`), Help.
@@ -26,7 +26,7 @@ Zero-consequence, regenerable junk:
   skipped for any browser that is running. Profiles (history, logins, cookies, extensions) are never touched.
 - **Google updater payloads** (`GoogleUpdater/crx_cache`, `*.log.old`).
 - **Clang module cache** (skipped while clang or clangd runs), `~/.zcompdump*`, npm debug logs.
-- **App logs older than 7 days** (`*.log` in `~/Library/Logs` and `Application Support/*/Logs`). AI coding
+- **App logs older than 7 days** (`*.log` in `~/Library/Logs` and `Application Support/*/Logs`, plus crash reports in `~/Library/Logs/DiagnosticReports`). AI coding
   tools and editors are excluded; `--scan` lists their logs and caches and asks per tool, and `--yes` does
   not answer those prompts.
 - **Old installers** (`.dmg`, `.pkg`, `.iso`, `.xip`) in `~/Downloads`, `~/Desktop`, `~/Documents`, the
@@ -57,10 +57,14 @@ These are surfaced with their size so you can decide. whisk never removes them u
   size (those `.raw`/`.img` files never shrink on their own, reported, never auto-deleted).
 - **HuggingFace cache** (`~/.cache/huggingface`), re-downloads on next use.
 - **Playwright / Puppeteer** browser binaries.
-- **Unavailable iOS simulator devices** + CoreSimulator caches. Simulator *runtimes* are NOT
-  removed — they are the large ones (tens of GB, and Xcode silently reinstalls them on update),
-  but `simctl runtime delete all` cannot be scoped to unused runtimes or previewed per-item, so
-  whisk reports and leaves them. Clear them yourself with `xcrun simctl runtime delete all`.
+- **Unavailable iOS simulator devices** + CoreSimulator caches.
+- **Unused simulator runtimes** (4-9 GB each): only runtimes no simulator device uses, removed one
+  at a time with `xcrun simctl runtime delete <id>` after a typed `y` (`--yes` does not answer).
+  Xcode re-downloads one on demand.
+- **Claude desktop Cowork VM** (`~/Library/Application Support/Claude/vm_bundles`, about 10+ GB):
+  shown with its size and last-write date, removed only after a typed `y`. Offered in every run once
+  unused for 30+ days, otherwise only under `--deep`; skipped while the VM is running. The app
+  re-downloads it the next time Cowork starts. Cowork users: `whisk --ignore` that folder.
 - **VS Code, Cursor, and Discord caches** in Application Support (specific cache subfolders only;
   `User/` settings and storage are kept). *(The generic, app-agnostic Electron cache sweep lives
   in `--scan`, below.)*
@@ -85,7 +89,7 @@ Per-entry prompts for environments; batch prompts for clearly-safe artifacts:
 - **Python environments**: venvs (detected by `pyvenv.cfg`, any folder name), conda envs.
 - **uv Python installations**: whole interpreters under `${UV_PYTHON_INSTALL_DIR:-~/.local/share/uv/python}`, removed via `uv python uninstall` (distinct from venvs above).
 - **Build caches & artifacts**: `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`,
-  `*.egg-info`, stray `.pyc`; Rust `target/` (validated by sibling `Cargo.toml`); `dist/`/`build/`/
+  `*.egg-info`, stray `.pyc`; Rust `target/` (validated by sibling `Cargo.toml`); `dist/`/`build/`/framework caches (`.next`, `.nuxt`, `.svelte-kit`, `.angular`, `.astro`, `.turbo`, `.parcel-cache`, `.zig-cache`)/
   CMake build dirs; test/coverage artifacts (`.coverage`, `htmlcov/`, `.tox/`, `.nox/`).
 - **`node_modules`** directories (IDE-bundled ones excluded).
 - **JVM heap dumps** (`*.hprof`), **ROS2 colcon** `build/install/log`, **Android SDK system-images**.
@@ -99,6 +103,10 @@ Per-entry prompts for environments; batch prompts for clearly-safe artifacts:
   command history, not a cache; deletion is permanent. Surfaced only so you can decide consciously.
 - **AI/local-model tool caches**: regenerable temp/cache only; models, outputs, and session history
   are shown as kept.
+- **Unsloth Studio**: its private uv download cache and logs; skipped while Studio runs. Outputs,
+  exports, runs and its database are kept.
+- **Never offered by `--scan`**: envs, `node_modules`, build output and logs inside dot-folders at the
+  top of `~` (installed tools' runtimes), LevelDB `*.log` files (database data), caches of running apps.
 - **MATLAB**: clears logs, crash dumps, and download caches only. The installed ServiceHost runtime
   is left alone (deleting it would just force a re-download on the next launch, so it is not durably
   reclaimable). Prefs, command history, Add-Ons, license, and `~/Documents/MATLAB` are reported as

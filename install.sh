@@ -17,15 +17,6 @@ echo "Downloading whisk → $DEST"
 curl -fsSL "$REPO_RAW" -o "$DEST"
 chmod +x "$DEST"
 
-# whisk was called scree (and dehoard) before. If an old copy is installed, point it at whisk so
-# existing scripts and muscle memory keep working instead of running a stale version.
-for old in scree dehoard; do
-  if [[ -f "${DEST_DIR}/${old}" && ! -L "${DEST_DIR}/${old}" ]]; then
-    ln -sf "$DEST" "${DEST_DIR}/${old}"
-    echo "↪ ${old} is now an alias for whisk (it was renamed)"
-  fi
-done
-
 echo "✅ Installed. Make sure ~/.local/bin is on your PATH, then run:"
 echo "     whisk --report      # see what's eating your disk (deletes nothing)"
 echo "     whisk               # preview the safe cleanup"

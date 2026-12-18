@@ -11,13 +11,6 @@ setopt NULL_GLOB
 # Version, keep in sync with the CHANGELOG release heading and the git tag.
 WHISK_VERSION="0.3.0"
 
-# Settings from the previous name keep working: SCREE_X is used when WHISK_X is not set.
-for _v in ${(k)parameters[(I)SCREE_*]}; do
-  _n="WHISK_${_v#SCREE_}"
-  (( ${+parameters[$_n]} )) || typeset -g "$_n=${(P)_v}"
-done
-unset _v _n
-
 # ─── USER CONFIG ────────────────────────────────────────────────────────────
 # Extra directories to include when scanning for projects (git gc, etc.).
 # Add your own workspace roots without editing this file: WHISK_EXTRA_SCAN_DIRS=~/work:~/code
@@ -129,6 +122,8 @@ USAGE   (preview-by-default: NOTHING is deleted without --apply)
 
 FLAGS
   --apply         actually delete (default is preview-only)
+                  Each run scans again from scratch; a preview is not saved. To delete exactly
+                  what you reviewed: whisk --plan, then whisk --apply --from-plan.
   --dry-run       force preview, overrides --apply and WHISK_APPLY_DEFAULT
   --yes / -y      auto-confirm prompts (combine with --apply; use with care). AI-tool and
                   editor prompts still need a typed "y".
@@ -138,6 +133,7 @@ FLAGS
                   confirm, Esc skips that category; the preview shows size/last-modified/recreate/caveat.
                   Falls back to per-item prompts without fzf; under --dry-run it just previews the list.
   --report        read-only audit; never deletes
+  --unknown       read-only: list big folders no whisk rule names (>= 500 MB); never deletes
   --json          machine-readable model inventory (implies --report; pure JSON on stdout)
                   e.g. whisk --json | jq '.cross_tool_duplicates'
   --trash         move deletions to ~/.Trash instead of removing them (undo-able).
@@ -147,6 +143,13 @@ FLAGS
                   ~/.cache/whisk/snapshots/<UTC-timestamp>.json. Run it on a schedule to
                   see what regrew between two dates:
                     diff <(jq -S . old.json) <(jq -S . new.json)
+  --plan          preview, and save every path it would delete to ~/.cache/whisk/plan.txt.
+                  Review or edit that file (delete a line to keep that path), then:
+  --from-plan     with --apply: delete ONLY the paths in the saved plan, no new scan. Every safety
+                  check re-runs first. Lines added by hand are ignored; plans expire after 24 hours.
+                  Tool commands (brew cleanup, docker prune, ...) are never part of a plan.
+  --ignore <path>      protect a folder: whisk never touches it or anything inside it
+  --setup              list the folders whisk must never touch (asked once on the first run)
   --list-ignored       show paths you've marked 'always skip'
   --unignore <path>    remove one path from the always-skip list
   --reset-ignore       clear the entire always-skip list and re-prompt everything
@@ -158,7 +161,6 @@ FLAGS
 ENVIRONMENT
   Every setting is an environment variable; there are no config files. Numeric ones must be bare
   integers (a non-numeric value is reported on stderr and the default is used instead).
-  Old SCREE_* names still work when the WHISK_* one is unset.
     WHISK_APPLY_DEFAULT            false      'true' makes --apply the default (--dry-run still wins)
     WHISK_IGNORE_ENABLED           true       'false' disables the always-skip list entirely
     WHISK_EXTRA_SCAN_DIRS          unset      extra roots for --deep git gc, colon-separated
@@ -387,12 +389,10 @@ TIER 2: Only with --deep. There is a real cost after deletion.
      Runs 'xcrun simctl delete unavailable' to remove simulator DEVICES
      whose runtime is no longer installed. Never deletes active simulators.
      Also clears ~/Library/Developer/CoreSimulator/Caches.
-     Does NOT remove runtimes themselves. Runtimes are the big ones (tens of
-     GB) and Xcode silently reinstalls them on update. whisk leaves them
-     alone because 'simctl runtime delete all' cannot be scoped to unused
-     ones or previewed per-item. To clear them yourself:
-       xcrun simctl runtime list          # see what is installed
-       xcrun simctl runtime delete all    # removes ALL, re-downloaded on demand
+     Runtimes (4-9 GB each) that NO simulator device uses are listed with
+     their size and removed one at a time with 'xcrun simctl runtime delete
+     <id>', only after a typed "y" (--yes does not answer). Runtimes that a
+     simulator still uses are never touched. Xcode re-downloads on demand.
      No-op if Xcode / xcrun is not installed.
 
  10b. VS Code, Cursor and Antigravity caches and logs (ASKS per editor)
@@ -586,6 +586,8 @@ SCAN (--scan): Crawls your project tree. Per-entry prompts.
      cmake-build-debug/     → CLion CMake debug build
      cmake-build-release/   → CLion CMake release build
      cmake-build-relwithdebinfo/ / cmake-build-minsizerel/ → same
+     .next/ .nuxt/ .svelte-kit/ .angular/ .astro/ .turbo/ .parcel-cache/ .zig-cache/
+                            → framework and bundler build caches
      node_modules internals (e.g. three/build, gsap/dist) are excluded.
      WARNING: some projects commit dist/ for releases, review the
      list before confirming. All are regenerated by the build tool.
@@ -697,26 +699,10 @@ _SELF="${0:A}"     # absolute, symlink-resolved path of THIS script (captured at
 _CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/whisk"        # run-*.log deletion records (exhaust)
 _CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/whisk"     # the ignore list (hand-authored intent)
 _IGNORE_FILE="$_CONFIG_DIR/ignore"
+_SETUP_MARK="$_CONFIG_DIR/.setup-done"                     # first-run "protected folders" question answered
+_PLAN_FILE="$_CACHE_DIR/plan.txt"                          # --plan output: the reviewed list, editable
+_PLAN_ORIG="$_CACHE_DIR/.plan-original"                    # what --plan actually listed; --from-plan's allow-list
 
-# One-time migration from the previous name. The ignore list is HAND-AUTHORED intent - the paths a
-# user deliberately told this tool never to touch - so silently losing it on a rename would turn a
-# cosmetic change into a data-loss risk: the next run would happily delete everything they had
-# protected. Moved, not copied, so it cannot drift into two files that disagree.
-#
-# Only the config is migrated. The cache holds run logs, which are exhaust: regenerating them costs
-# nothing and carrying them over would misattribute old runs to the new name.
-# Previous names, newest first: scree, then dehoard. The first one holding an ignore list wins.
-if [[ ! -d "$_CONFIG_DIR" ]]; then
-  for _old in scree dehoard; do
-    _legacy_cfg="${XDG_CONFIG_HOME:-$HOME/.config}/$_old"
-    [[ -d "$_legacy_cfg" && -f "$_legacy_cfg/ignore" ]] || continue
-    if mkdir -p "${_CONFIG_DIR:h}" 2>/dev/null && mv "$_legacy_cfg" "$_CONFIG_DIR" 2>/dev/null; then
-      echo "  ⓘ  migrated your ignore list from ~/.config/$_old to ~/.config/whisk" >&2
-    fi
-    break
-  done
-  unset _legacy_cfg _old
-fi
 _SNAP_DIR="$_CACHE_DIR/snapshots"                           # --snapshot archives (exhaust, like run-*.log)
 # --snapshot sink. stdin is the --json document; pass it through unchanged so piping still
 # works, and additionally archive it when asked. Collecting is cheap and unrecoverable if
@@ -754,11 +740,14 @@ SCAN=false
 DRY_RUN=false
 ASSUME_YES=false
 REPORT=false
+UNKNOWN=false
 APPLY=false
 JSON=false
 PICK=false
 SNAPSHOT=false
 TRASH_MODE=false
+SAVE_PLAN=false
+FROM_PLAN=false
 for arg in "$@"; do
   [[ "$arg" == "--deep" ]]             && DEEP=true
   [[ "$arg" == "--models" ]]           && MODELS=true
@@ -768,9 +757,12 @@ for arg in "$@"; do
   [[ "$arg" == "--apply" ]]            && APPLY=true
   [[ "$arg" == "--yes" || "$arg" == "-y" ]] && ASSUME_YES=true
   [[ "$arg" == "--report" ]]           && REPORT=true
+  [[ "$arg" == "--unknown" ]]          && UNKNOWN=true
   [[ "$arg" == "--json" ]]             && { JSON=true; REPORT=true; }   # --json implies a read-only report
   [[ "$arg" == "--trash" ]]            && TRASH_MODE=true   # move to ~/.Trash instead of rm (undo-able, frees nothing yet)
   [[ "$arg" == "--snapshot" ]]         && { SNAPSHOT=true; JSON=true; REPORT=true; }  # archive that report to disk
+  [[ "$arg" == "--plan" ]]             && { SAVE_PLAN=true; DRY_RUN=true; }  # preview, and save every would-delete path
+  [[ "$arg" == "--from-plan" ]]        && FROM_PLAN=true    # delete only the paths a recent --plan saved
   if [[ "$arg" == "--reset-ignore" ]]; then
     rm -f "$_IGNORE_FILE"
     echo "whisk: ignore list cleared."; exit 0
@@ -808,6 +800,53 @@ if (( ${@[(I)--unignore]} )); then
   [[ -s "$_ign" ]] || rm -f "$_ign"            # remove file entirely if now empty
   echo "whisk: removed '${_ui_path/#$HOME/~}' from ignore list."
   exit 0
+fi
+
+# Protect a folder up front. The ignore list already covers a folder AND everything inside it
+# (_is_ignored), but until now the only way in was declining a prompt during --apply. A person
+# should be able to say "never touch my thesis" before whisk ever offers to clean it.
+_ignore_add() {  # $1 = path as the user typed it; appends it to the ignore list once
+  local _p="${1/#\~/$HOME}"
+  [[ "$_p" == /* ]] || _p="$PWD/$_p"
+  _p="${${_p:a}%/}"
+  if [[ -z "$_p" || "$_p" == "/" || "$_p" == "$HOME" ]]; then
+    echo "whisk: not protecting '$1': that covers everything, so whisk would clean nothing. Pick a folder inside it." >&2
+    return 1
+  fi
+  mkdir -p "$_CONFIG_DIR" || return 1
+  if [[ -f "$_IGNORE_FILE" ]] && grep -qxF "$_p" "$_IGNORE_FILE"; then
+    echo "whisk: '${_p/#$HOME/~}' is already protected."
+    return 0
+  fi
+  print -r -- "$_p" >> "$_IGNORE_FILE"
+  echo "whisk: protected '${_p/#$HOME/~}' (and everything inside it)."
+  $_IGNORE_ON || echo "whisk: note: WHISK_IGNORE_ENABLED=false, so the list is not applied until you re-enable it." >&2
+  return 0
+}
+
+# Ask which folders whisk must never touch. Reads stdin, one path per line, blank line or EOF ends.
+# Runs automatically on the first interactive run, or any time with --setup.
+_setup_prompt() {
+  echo "Which folders must whisk never touch? One path per line (e.g. ~/Developer/thesis)."
+  echo "Everything inside a listed folder is protected too. Press Enter on an empty line to finish."
+  local _line _n=0
+  while IFS= read -r _line; do
+    [[ -z "${_line//[[:space:]]/}" ]] && break
+    _ignore_add "${_line## }" && (( ++_n ))
+  done
+  mkdir -p "$_CONFIG_DIR" && : > "$_SETUP_MARK"
+  echo "whisk: $_n folder(s) protected. Change later: whisk --ignore <path>, whisk --unignore <path>, whisk --list-ignored."
+}
+
+if (( ${@[(I)--ignore]} )); then
+  _ig_raw="${@[$(( ${@[(i)--ignore]} + 1 ))]:-}"
+  if [[ -z "$_ig_raw" || "$_ig_raw" == --* ]]; then
+    echo "whisk: --ignore requires a path  (e.g. whisk --ignore ~/Developer/thesis)"; exit 1
+  fi
+  _ignore_add "$_ig_raw"; exit $?
+fi
+if (( ${@[(I)--setup]} )); then
+  _setup_prompt; exit 0
 fi
 
 # SAFETY: preview-by-default. Nothing is deleted unless --apply is given (or
@@ -856,7 +895,7 @@ c_bold()   { _c '1'    "$@"; }   # bold     , emphasis / prompts
 c_step()   { if $DRY_RUN; then c_dim "$@"; else c_bold "$@"; fi }
 
 # Warn about unrecognised flags, catches typos like --scann silently running Tier 1 only
-_VALID_FLAGS=(--deep --models --scan --pick --dry-run --apply --yes -y --report --json --snapshot --trash --help -h --version -V --reset-ignore --list-ignored --unignore --uninstall --purge)
+_VALID_FLAGS=(--deep --models --scan --pick --dry-run --apply --yes -y --report --json --snapshot --trash --help -h --version -V --reset-ignore --list-ignored --unignore --ignore --setup --plan --from-plan --uninstall --purge --unknown)
 for arg in "$@"; do
   # Only warn about --flag tokens; bare paths (e.g. argument to --unignore) are not flags
   [[ "$arg" == --* || "$arg" == -[a-z] ]] || continue
@@ -890,6 +929,20 @@ if ! $REPORT; then
       printf "   Review: whisk --list-ignored   Remove one: whisk --unignore <path>   Clear all: whisk --reset-ignore\n"
     fi
   fi
+  $SAVE_PLAN && echo "$(c_bold "📝 Plan mode: every path below is saved to ${_PLAN_FILE/#$HOME/~} for review.")"
+  $FROM_PLAN && echo "$(c_bold "📝 From plan: only paths saved by a recent 'whisk --plan' are considered; nothing is re-scanned.")"
+  # First run: ask which folders are off-limits, BEFORE anything is offered for deletion. Only when
+  # nobody has answered yet (no marker, empty ignore list). Without a terminal there is no one to
+  # ask, so say it instead: an AI assistant or a script reading this output is told to ask its
+  # person. Never blocks a non-interactive run.
+  if $_IGNORE_ON && ! $FROM_PLAN && [[ ! -e "$_SETUP_MARK" && ! -s "$_IGNORE_FILE" ]]; then
+    if [[ -t 0 && -t 1 ]]; then
+      _setup_prompt
+    else
+      echo "$(c_dim "ℹ️  No protected folders yet. whisk never touches a folder added with: whisk --ignore <path>")"
+      echo "$(c_dim "   Running whisk for someone (an AI assistant or a script)? Ask them which folders to protect first.")"
+    fi
+  fi
 fi
 $JSON || echo ""   # blank separator for humans; never on stdout under --json (must be pure JSON)
 
@@ -905,6 +958,18 @@ if $APPLY; then
   LOGDIR="$_CACHE_DIR"
   mkdir -p "$LOGDIR" 2>/dev/null && LOGFILE="$LOGDIR/run-$(date +%Y%m%d-%H%M%S).log"
   [[ -n "$LOGFILE" ]] && echo "# whisk run $(date), flags: $*" > "$LOGFILE"
+fi
+# --plan: start a fresh plan. Two files: plan.txt is the person's (or an assistant's) copy to edit,
+# .plan-original is what whisk actually listed. --from-plan deletes only lines present in BOTH, so
+# removing a line keeps that path, and a line added by hand (or by a model) can never be deleted.
+if $SAVE_PLAN; then
+  mkdir -p "$_CACHE_DIR" 2>/dev/null
+  { echo "# whisk plan, $(date '+%Y-%m-%d %H:%M'), flags: $*"
+    echo "# Each path below is deleted by: whisk --apply --from-plan   (valid for 24 hours)"
+    echo "# Delete a line to keep that path. Lines you add are ignored: only paths whisk listed can go."
+    echo "# Tool commands (brew cleanup, npm cache clean, docker prune, ...) are not files; a plan never runs them."
+  } > "$_PLAN_FILE"
+  echo "# whisk plan allow-list, written by --plan. Do not edit." > "$_PLAN_ORIG"
 fi
 TMPDIR="${TMPDIR:-/tmp}"      # default if unset (CI/cron/restored sessions), _rm whitelist still guards
 TMPDIR="${TMPDIR%/}/"         # normalize: ensure exactly one trailing slash
@@ -930,7 +995,56 @@ _COLLECT=false
 # Priority: --dry-run (show all, delete nothing) → --yes (confirm all) → TTY → skip.
 # AI coding tools and editors. Their data is only ever removed after an explicit interactive "y":
 # Tier 1 skips their logs, and _ask's "strict" mode makes --yes not count as that answer.
-_is_ai_tool() { [[ "${(L)1}" == *(claude|codex|cursor|antigravity|code|windsurf|opencode)* ]] }
+# Distinctive names match anywhere in the name or path; short or common words ("code", "zed", "warp") match
+# only as a whole word, so Xcode, barcode or "authorized" are not mistaken for an AI tool.
+_is_ai_name() {
+  local _n="${(L)1}"
+  [[ "$_n" == *(claude|codex|cursor|antigravity|windsurf|opencode|vscode|copilot|gemini|lmstudio|kiro|chatgpt|openai|anysphere)* ]] && return 0
+  local -a _w=(${=_n//[^a-z0-9]/ })
+  (( ${_w[(I)code]} || ${_w[(I)zed]} || ${_w[(I)warp]} || ${_w[(I)cline]} || ${_w[(I)aider]} || ${_w[(I)trae]} ))
+}
+# Some apps name their folders by bundle id with no product name in it (Cursor: com.todesktop.<id>).
+# Read the bundle ids of installed AI apps once, so those folders are protected too.
+typeset -ga _AI_BUNDLES; typeset -g _AI_BUNDLES_READ=false
+_is_ai_tool() {
+  _is_ai_name "$1" && return 0
+  if ! $_AI_BUNDLES_READ; then
+    _AI_BUNDLES_READ=true
+    local _app _id
+    for _app in /Applications/*.app(N) ~/Applications/*.app(N); do
+      _is_ai_name "${_app:t:r}" || continue
+      _id=$(plutil -extract CFBundleIdentifier raw "$_app/Contents/Info.plist" 2>/dev/null) && [[ -n "$_id" ]] && _AI_BUNDLES+=("${(L)_id}")
+    done
+  fi
+  local _b _n="${(L)1}"
+  for _b in $_AI_BUNDLES; do [[ "$_n" == *"$_b"* ]] && return 0; done
+  return 1
+}
+# A running app can corrupt its cache if the folder vanishes under it. Bundle ids of running apps come
+# from lsappinfo (read once). A cache matches when its name is the bundle id, or, for folders not named
+# by bundle id (BraveSoftware, Google), when it contains the id's vendor word (brave, google; 4+ letters).
+typeset -ga _LIVE_IDS; typeset -g _LIVE_READ=false
+_app_running() {
+  if ! $_LIVE_READ; then
+    _LIVE_READ=true
+    _LIVE_IDS=(${(L)${(f)"$(lsappinfo list 2>/dev/null | sed -n 's/.*bundleID="\([^"]*\)".*/\1/p')"}})
+  fi
+  local _n="${(L)1}" _b _v
+  for _b in $_LIVE_IDS; do
+    [[ "$_n" == "$_b" || "$_n" == "$_b".* ]] && return 0
+    _v="${${_b#*.}%%.*}"
+    [[ "$_n" != *.* && ${#_v} -ge 4 && "$_n" == *"$_v"* ]] && return 0
+  done
+  return 1
+}
+# kB a Hugging Face model really uses. Some downloaders keep the bytes in a shared hub/blobs store and
+# leave only links in the model folder, so `du` of the folder alone reads ~0: follow the snapshot links too.
+_hf_kb() {
+  local _a _b
+  _a=$(_run_timeout "${WHISK_SIZE_TIMEOUT:-20}" du -sk "$1" 2>/dev/null | cut -f1)
+  _b=$(_run_timeout "${WHISK_SIZE_TIMEOUT:-20}" du -skL "$1/snapshots" 2>/dev/null | cut -f1)
+  print -r -- $(( ${_b:-0} > ${_a:-0} ? ${_b:-0} : ${_a:-0} ))
+}
 
 _ask() {  # $1=question, $2=optional path for always-skip check, $3="strict" = --yes does not answer
   local _sp="${${2:-}%/}"                                      # strip trailing slash for consistent matching
@@ -998,6 +1112,11 @@ _uninstall() {
     if ! $_purge && [[ "${_CONFIG_DIR:A}" == "${_CACHE_DIR:A}" || "${_IGNORE_FILE:A}" == "${_CACHE_DIR:A}/"* ]]; then
       echo "    ${_CACHE_DIR/#$HOME/~}/run-*.log  (deletion logs; the ignore list in this dir is kept)"
       _targets+=("$_CACHE_DIR"/run-*.log(N))
+      # A saved --plan is whisk's exhaust too (plan.txt + its allow-list).
+      if [[ -e "$_PLAN_FILE" || -e "$_PLAN_ORIG" ]]; then
+        echo "    ${_PLAN_FILE/#$HOME/~}  (saved plan)"
+        _targets+=("$_PLAN_FILE"(N) "$_PLAN_ORIG"(N))
+      fi
       # --snapshot archives are whisk's own exhaust too. Without this the narrowed branch leaves
       # them behind, so uninstalling a disk cleaner would litter. Announced separately so the
       # preview text still matches exactly what gets removed.
@@ -1348,7 +1467,9 @@ _rm() {
   fi
   if $DRY_RUN; then
     for target in "$_todo[@]"; do
-      [[ -e "$target" ]] && echo "  [preview] would delete: $target ($(du -sh "$target" 2>/dev/null | cut -f1))"
+      [[ -e "$target" ]] || continue
+      echo "  [preview] would delete: $target ($(du -sh "$target" 2>/dev/null | cut -f1))"
+      if $SAVE_PLAN; then print -r -- "$target" >> "$_PLAN_FILE"; print -r -- "$target" >> "$_PLAN_ORIG"; fi
     done
   else
     local _sz="" _szk=0
@@ -1423,7 +1544,7 @@ _rm() {
         (( _FREED_KB += _szk ))                                        # count only what actually went
         [[ -n "$LOGFILE" ]] && printf '%s\t%s\n' "$_sz" "$target" >> "$LOGFILE"   # raw record (never colored)
       else
-        echo "$(c_warn "  ⚠️  could not remove ${target/#$HOME/~} (permission denied; if root-owned, try: sudo rm -rf '${target/#$HOME/~}')")" >&2
+        echo "$(c_warn "  ⚠️  could not remove ${target/#$HOME/~} (permission denied; if root-owned, try: sudo rm -rf ${(q-)target})")" >&2
       fi
     done
   fi
@@ -2078,7 +2199,7 @@ if $REPORT; then
   }
   for d in ~/.cache/huggingface/hub/models--*(N/); do
     nm="${${d:t}#models--}"; nm="${nm//--//}"
-    _mdl_add HF "$nm" "$(_run_timeout "${WHISK_SIZE_TIMEOUT:-20}" du -sk "$d" 2>/dev/null | cut -f1)" "$d"
+    _mdl_add HF "$nm" "$(_hf_kb "$d")" "$d"
   done
   # Directory-scoped, so an MLX repo (safetensors, no .gguf) reaches the duplicate-model finder
   # instead of silently contributing nothing. The repo dir name also carries family + parameter
@@ -2292,11 +2413,8 @@ if $REPORT; then
   # ── Xcode simulator runtimes (read-only advisory) ──────────────────────────────────────────
   # Simulator runtimes and their dyld cache are the biggest dev-tooling item on a Mac that has
   # ever shipped an iOS build, routinely tens of GB, and they are INVISIBLE to every check above:
-  # they live under /Library (system-wide), not ~/Library. whisk cannot reclaim them and should
-  # not pretend otherwise. The tree is root:wheel, and whisk refuses to run as root by design (see
-  # the EUID guard at the top), so there is no code path here that could delete a byte of it.
-  # Reporting it is still worth doing: the alternative is a user staring at a full disk while the
-  # single largest consumer goes unmentioned because it sits one directory above whisk's reach.
+  # they live under /Library (system-wide), not ~/Library. The tree is root:wheel and whisk never runs
+  # as root; --deep removes only runtimes no device uses, through simctl itself. This section just reports.
   # Deliberately NOT wired into --apply, --models or the picker; --report only.
   # NOT sized. `du -sk` on this tree measured 51s on a 90G install, well past WHISK_SIZE_TIMEOUT,
   # so sizing it would either stall every --report or be killed and silently drop the section - the
@@ -2311,11 +2429,9 @@ if $REPORT; then
     for _sim_sub in Volumes Cryptex Caches; do
       [[ -d "$_sim_root/$_sim_sub" ]] && printf "    %s\n" "$_sim_root/$_sim_sub"
     done
-    echo "  Read-only, and the one thing here whisk can never clean: this is under /Library, owned"
-    echo "  by root, and whisk refuses to run as root - so no flag, --apply included, touches it."
-    echo "  Often the largest dev-tooling consumer on a Mac that has shipped an iOS build, and it is"
-    echo "  invisible to every ~/-scoped check above. Not junk either: removing a runtime costs a"
-    echo "  multi-GB re-download and breaks simulators still pinned to it. Prune it deliberately:"
+    echo "  Often the largest dev-tooling consumer on a Mac that has shipped an iOS build. --deep offers"
+    echo "  runtimes no simulator uses (asks per runtime); one still in use costs a multi-GB re-download"
+    echo "  and breaks its simulators. To prune by hand:"
     echo "    xcrun simctl runtime list          # what exists, with sizes and what still uses it"
     echo "    xcrun simctl runtime delete <id>   # remove one you have confirmed is unused"
     echo "    xcrun simctl delete unavailable    # devices whose runtime is already gone"
@@ -2395,6 +2511,11 @@ _rm ~/.cache/node
 
 echo "$(c_step "Clearing fontconfig cache...")"
 _rm ~/.cache/fontconfig
+
+# GitHub CLI keeps API responses here (XDG path, or the macOS cache dir on newer releases). It is a
+# pure HTTP cache: gh re-fetches on the next call. Auth lives in ~/.config/gh, which is never touched.
+echo "$(c_step "Clearing GitHub CLI cache...")"
+_rm ~/.cache/gh ~/Library/Caches/gh
 
 echo "$(c_step "Clearing npx binary cache...")"
 _rm ~/.npm/_npx
@@ -2490,7 +2611,7 @@ echo "$(c_step "Clearing Google updater download cache...")"
 # Update payloads the updater already applied (often ~750 MB, one per pending Chrome update).
 # The updater re-downloads only if an update is still pending.
 _rm ~/"Library/Application Support/Google/GoogleUpdater/crx_cache" \
-    ~/"Library/Application Support/Google/GoogleUpdater/"*.log.old(N)
+    ~/"Library/Application Support/Google/GoogleUpdater/"*.old(N)   # rotated logs and history
 
 echo "$(c_step "Clearing Clang module cache (skipped while clang/clangd runs)...")"
 # Prebuilt module files clang rebuilds on the next compile. A live compiler or language server holds
@@ -2506,11 +2627,12 @@ echo "$(c_step "Clearing shell completion dumps and npm debug logs...")"
 _rm ~/.zcompdump*(N) ~/.npm/_logs
 
 echo "$(c_step "Clearing app logs older than 7 days (AI tools and editors excluded: --scan asks)...")"
-# Only *.log files, only older than 7 days, so a log an app is writing right now is never touched.
+# Only *.log files and crash reports (.ips/.crash/.diag/.spin/.hang), only older than 7 days, so a log an app is writing right now is never touched.
 # AI coding tools and editors are excluded here on purpose: their logs are offered in --scan with a
 # per-folder prompt instead of being removed silently.
 local _lf
-for _lf in ~/Library/Logs/**/*.log(N.m+7) ~/"Library/Application Support"/*/[Ll]ogs/**/*.log(N.m+7); do
+for _lf in ~/Library/Logs/**/*.log(N.m+7) ~/"Library/Application Support"/*/[Ll]ogs/**/*.log(N.m+7) \
+           ~/Library/Logs/DiagnosticReports/**/*.(ips|crash|diag|spin|hang)(N.m+7); do
   _is_ai_tool "${_lf#$HOME/Library/}" && continue
   _rm "$_lf"
 done
@@ -2573,8 +2695,15 @@ if $DEEP; then
   echo ""
   echo "$(c_warn "⚠️  Deep cleanup starting...")"
 
-  echo "$(c_step "Clearing all user Library caches...")"
-  _rm ~/Library/Caches/*
+  echo "$(c_step "Clearing all user Library caches (AI tools and editors excluded: --scan asks)...")"
+  # A running app can corrupt its cache if the folder vanishes under it: skip caches named after the
+  # bundle id of any app that is running now (lsappinfo lists them).
+  local _lc
+  for _lc in ~/Library/Caches/*(N); do
+    _is_ai_tool "${_lc:t}" && continue
+    if _app_running "${_lc:t}"; then echo "$(c_dim "  ⊘ ${_lc:t} is running, cache kept")"; continue; fi
+    _rm "$_lc"
+  done
 
   echo "$(c_step "Clearing compiler cache...")"
   _rm "${BASE}/C/clang"
@@ -2630,6 +2759,26 @@ if $DEEP; then
       xcrun simctl delete unavailable 2>/dev/null
     fi
     _rm ~/Library/Developer/CoreSimulator/Caches
+    # Simulator runtimes that no simulator device uses: 4-9 GB each. Xcode re-downloads one on demand.
+    # Deleted through simctl itself (it owns /Library/Developer/CoreSimulator), one strict ask per runtime.
+    local _rt _rid _rsz _rname
+    for _rt in ${(f)"$(python3 -c '
+import json, subprocess as s
+def j(*a): return json.loads(s.run(["xcrun", "simctl", *a, "-j"], capture_output=True, text=True).stdout or "{}")
+used = j("list", "devices").get("devices", {})
+for k, v in j("runtime", "list").items():
+    rid = v.get("runtimeIdentifier", "")
+    if v.get("deletable") and not used.get(rid):
+        print("%s\t%.1f GB\t%s %s" % (k, v.get("sizeBytes", 0) / 1e9, rid.rsplit(".", 1)[-1], v.get("version", "")))
+' 2>/dev/null)"}; do
+      IFS=$'\t' read -r _rid _rsz _rname <<< "$_rt"
+      echo "  Unused simulator runtime: $_rname ($_rsz); no simulator uses it, Xcode re-downloads it if needed"
+      if $DRY_RUN; then
+        echo "  [preview] would run: xcrun simctl runtime delete $_rid"
+      elif _ask "  Delete simulator runtime $_rname ($_rsz)?" "" strict; then
+        xcrun simctl runtime delete "$_rid" 2>/dev/null && echo "  removed: $_rname"
+      fi
+    done
   fi
 
   # ── Additional toolchain caches (D-batch) ────────────────────────────────────────────────────
@@ -2925,7 +3074,8 @@ if $MODELS; then
     echo ""
     HF_SIZE=$(du -sh ~/.cache/huggingface 2>/dev/null | cut -f1)
     echo "$(c_head "── HuggingFace cache (${HF_SIZE}) ──")"
-    du -sh ~/.cache/huggingface/hub/models--* 2>/dev/null | sort -rh | head -10
+    local _hd; for _hd in ~/.cache/huggingface/hub/models--*(N/); do print -r -- "$(_hf_kb "$_hd")	$_hd"; done \
+      | sort -rn | head -10 | awk -F'\t' '{ printf (($1>=1048576) ? "%.1fG\t%s\n" : "%dM\t%s\n"), ($1>=1048576 ? $1/1048576 : $1/1024), $2 }'
     du -sh ~/.cache/huggingface/hub/datasets--* 2>/dev/null | sort -rh | head -5
     echo "  Tip: 'huggingface-cli delete-cache' lets you pick specific entries."
     if _ask "Clear entire HuggingFace cache?"; then
@@ -2985,7 +3135,8 @@ if $SCAN; then
   # Three variants: _SKIP (for artifact finds), _SKIP_ENV (keeps .venv/venv visible),
   # _SKIP_NM (keeps node_modules visible). Each expands to tokens for: \( ... \) -prune
 
-  # For artifact scans, prune everything that contains regenerable build output
+  # For artifact scans, prune everything that contains regenerable build output, and every dot-folder at
+  # the top of ~ (an installed tool's dist/ or build/ is part of the tool, not a project artifact)
   _SKIP=(
     -name node_modules  -o -name .venv        -o -name venv
     -o -name .git       -o -name .cache       -o -name Library
@@ -2993,15 +3144,19 @@ if $SCAN; then
     -o -name .antigravity -o -name .lmstudio  -o -name .ollama
     -o -name .bun       -o -name .nvm         -o -name site-packages
     -o -name .cargo     -o -name .rustup
+    -o -path "$HOME/.*"
   )
 
-  # For venv/Cargo.toml discovery, same but KEEP .venv and venv visible
+  # For venv/Cargo.toml discovery, same but KEEP .venv and venv visible. Both this and _SKIP_NM also prune
+  # every dot-folder at the top of ~ (~/.agent-reach, ~/.grok, ~/.config...): envs there are installed
+  # tools' runtimes, not project artifacts, and deleting one breaks the tool.
   _SKIP_ENV=(
     -name node_modules  -o -name .git         -o -name .cache
     -o -name Library    -o -name .cursor      -o -name .vscode
     -o -name .trae      -o -name .antigravity -o -name .lmstudio
     -o -name .ollama    -o -name .bun         -o -name .nvm
     -o -name site-packages -o -name .cargo    -o -name .rustup
+    -o -path "$HOME/.*"
   )
 
   # For node_modules discovery, same but KEEP node_modules visible
@@ -3012,6 +3167,7 @@ if $SCAN; then
     -o -name .lmstudio  -o -name .ollama      -o -name .bun
     -o -name .nvm       -o -name site-packages -o -name .cargo
     -o -name .rustup
+    -o -path "$HOME/.*"
   )
 
   # ── Python virtual environments ────────────────────
@@ -3316,13 +3472,15 @@ if $SCAN; then
 
   # ── Python/JS build outputs (batch) ────────────────
   echo ""
-  echo "$(c_head "── Python/JS build outputs (dist/, build/) ──")"
+  echo "$(c_head "── Python/JS build outputs (dist/, build/, framework caches) ──")"
   BUILD_DIRS=(${(f)"$(
     find ~ -maxdepth 8 \
       \( "${_SKIP[@]}" \) -prune -o \
       \( -name "dist" -o -name "build" \
          -o -name "cmake-build-debug" -o -name "cmake-build-release" \
-         -o -name "cmake-build-relwithdebinfo" -o -name "cmake-build-minsizerel" \) -type d -print \
+         -o -name "cmake-build-relwithdebinfo" -o -name "cmake-build-minsizerel" \
+         -o -name ".next" -o -name ".nuxt" -o -name ".svelte-kit" -o -name ".angular" -o -name ".astro" \
+         -o -name ".turbo" -o -name ".parcel-cache" -o -name ".zig-cache" \) -type d -print \
       2>/dev/null | sort -u
   )"})
   if (( ${#BUILD_DIRS[@]} == 0 )); then
@@ -3582,11 +3740,12 @@ if $SCAN; then
   fi
 
   # ── Project log files >100 KB (per entry) ──────────
+  # LevelDB folders (IndexedDB, Local Storage) are pruned: their *.log is the database's write-ahead log, not a log.
   echo ""
   echo "$(c_head "── Project log files (>100 KB, inside project dirs) ──")"
   LOG_FILES=(${(f)"$(
     find ~ -maxdepth 10 \
-      \( "${_SKIP[@]}" \) -prune -o \
+      \( "${_SKIP[@]}" -o -name "*leveldb" \) -prune -o \
       \( -name "*.log" -o -name "npm-debug.log*" \
          -o -name "yarn-debug.log*" -o -name "yarn-error.log*" \) \
       -size +100k -print \
@@ -3658,6 +3817,15 @@ if $SCAN; then
   _ai_clean "VS Code logs"   ~/"Library/Application Support/Code/logs"
   _ai_clean "Windsurf logs"  ~/"Library/Application Support/Windsurf/logs"
   _ai_clean "OpenCode"       ~/.cache/opencode
+  # Unsloth Studio: its private uv download cache and logs (uv refills the cache on the next install or
+  # update). Models, outputs, exports, runs and its database are kept. Skipped while Studio runs.
+  local _usp; _usp=$(cat ~/.unsloth/studio/studio.pid 2>/dev/null)
+  if [[ "$_usp" == <-> ]] && kill -0 "$_usp" 2>/dev/null; then
+    [[ -d ~/.unsloth/studio/cache/uv ]] && echo "$(c_dim "  ⊘ Unsloth Studio is running, its cache kept (quit it first)")"
+  else
+    _ai_clean "Unsloth Studio" ~/.unsloth/studio/cache/uv ~/.unsloth/studio/logs \
+      -- ~/.unsloth/studio/outputs ~/.unsloth/studio/exports ~/.unsloth/studio/runs ~/.unsloth/studio/studio.db
+  fi
   _ai_clean "n8n"            ~/.cache/n8n ~/.n8n/cache -- ~/.n8n/database.sqlite
   _ai_clean "openclaw"       ~/.cache/openclaw -- ~/.openclaw
   # MATLAB: clean only the stale residue (logs, crash dumps, download caches). The ServiceHost
@@ -3787,7 +3955,8 @@ if $SCAN; then
       d="${entry#*$'\t'}"            # field after the tab
       mb=$(( kb / 1024 ))
       printf "  %6dM  %s\n" "$mb" "${d/#$HOME/~}"
-      if _ask "         Delete?" "$d"; then
+      if _app_running "${${d%/}:t}"; then echo "$(c_dim "         ⊘ its app is running, kept (quit it first)")"; continue; fi
+      if _ask "         Delete?" "$d" "$(_is_ai_tool "${${d%/}:t}" && echo strict)"; then
         _rm "$d"
         CACHE_TOTAL_KB=$(( CACHE_TOTAL_KB + kb ))
       fi
@@ -3819,7 +3988,13 @@ if $DRY_RUN; then
   echo "$(c_head "👁  Preview complete, NOTHING was deleted.")"
   echo "$(c_dim "━━━━━━━━━━━━━━━━━━━━━━━━")"
   echo "$(c_safe "💾 Current free space: $(df -h / | awk 'NR==2 {print $4}')")"
-  echo "$(c_bold "👉 Re-run with --apply to reclaim the space shown above.")"
+  if $SAVE_PLAN; then
+    local _pn; _pn=$(grep -vc '^#' "$_PLAN_FILE" 2>/dev/null)
+    echo "$(c_bold "📝 Plan saved: ${_pn:-0} path(s) in ${_PLAN_FILE/#$HOME/~}")"
+    echo "$(c_bold "👉 Review it (delete lines to keep those paths), then run: whisk --apply --from-plan")"
+  else
+    echo "$(c_bold "👉 Re-run with --apply to reclaim the space shown above.")"
+  fi
   echo "$(c_dim "━━━━━━━━━━━━━━━━━━━━━━━━")"
 else
   echo "$(c_safe "✅ Reclaim complete!")"
@@ -3863,16 +4038,89 @@ else
 fi
 }
 
+# --from-plan: delete what a person reviewed, not what a fresh scan finds. No scan runs; each saved
+# path goes through _rm, so every guard (safe roots, deny list, ignore list, open files, in-progress
+# downloads) is re-checked at delete time. Without --apply it previews the plan, like everything else.
+run_from_plan() {
+  $FROM_PLAN || return 0
+  if [[ ! -f "$_PLAN_FILE" || ! -f "$_PLAN_ORIG" ]]; then
+    echo "$(c_warn "whisk: no saved plan. Run 'whisk --plan' first, review ${_PLAN_FILE/#$HOME/~}, then 'whisk --apply --from-plan'.")" >&2
+    exit 1
+  fi
+  # A plan is a picture of the disk when it was made. Past a day, make a new one instead of
+  # deleting against a picture that may no longer be true.
+  if [[ -z "$(find "$_PLAN_ORIG" -mmin -1440 2>/dev/null)" ]]; then
+    echo "$(c_warn "whisk: the saved plan is older than 24 hours. Run 'whisk --plan' again.")" >&2
+    exit 1
+  fi
+  local -a _listed _want
+  _listed=(${(f)"$(grep -v -e '^#' -e '^[[:space:]]*$' "$_PLAN_FILE")"})
+  local _p _added=0
+  for _p in "${_listed[@]}"; do
+    if grep -qxF -- "$_p" "$_PLAN_ORIG"; then _want+=("$_p"); else (( ++_added )); fi
+  done
+  echo "$(c_step "Applying saved plan: ${#_want[@]} path(s) from ${_PLAN_FILE/#$HOME/~}")"
+  (( _added )) && echo "$(c_warn "  ⊘ ignored ${_added} line(s) that 'whisk --plan' did not list (a plan can only shrink).")"
+  # One _rm call per path: _rm stops at the first refused path, and one refusal must not cancel the rest.
+  for _p in "${_want[@]}"; do _rm "$_p"; done
+  print_result
+  exit 0
+}
+
+# Claude desktop's Cowork VM (~10+ GB). Only the user knows if they use Cowork, so it is always a
+# strict ask with the facts (size, last write, what is lost). Unused 30+ days: asked in every run;
+# otherwise only under --deep. Skipped while the VM disk is open. Cowork users: whisk --ignore <path>.
+clean_cowork_vm() {
+  local _vb=~/"Library/Application Support/Claude/vm_bundles" _img _stale
+  [[ -d "$_vb" ]] || return 0
+  _img="$_vb/claudevm.bundle/rootfs.img"
+  _stale=($_img(Nm+30))
+  (( ${#_stale} )) || $DEEP || return 0
+  echo "$(c_step "Claude Cowork VM (only used by Cowork in the Claude desktop app)...")"
+  if [[ -f "$_img" ]] && lsof -t "$_img" >/dev/null 2>&1; then
+    echo "  Cowork VM is running; quit Claude first to remove it."; return 0
+  fi
+  local _when="unknown"; [[ -f "$_img" ]] && _when=$(stat -f %Sm -t %F "$_img")
+  printf "      %-7s %s (last written %s)\n" "$(du -sh "$_vb" 2>/dev/null | cut -f1)" "${_vb/#$HOME/~}" "$_when"
+  echo "  Re-downloads (~1-2 GB) next time Cowork starts; anything installed inside the VM is lost, files on your Mac are kept."
+  _ask "  Delete the Cowork VM? (stop asking: whisk --ignore \"${_vb/#$HOME/~}\")" "$_vb" strict && _rm "$_vb"
+  return 0
+}
+
+# --unknown: how whisk finds what it does not clean yet. Lists big folders that no line of this script
+# names, largest first. Report only: it never deletes, and a finding becomes a rule only by hand, with a test.
+# Containers are skipped on purpose: reading them makes macOS ask for access to other apps' data.
+run_unknown() {
+  $UNKNOWN || return 0
+  local _min=${WHISK_UNKNOWN_MIN_MB:-500} _d _kb
+  # Match against code only: a folder named just in a comment has no rule. Limit: line-level strip,
+  # a '#' inside a string can over-strip; switch to a real parse if that ever hides a folder.
+  local _code; _code=$(sed -e 's/^[[:space:]]*#.*//' -e 's/[[:space:]]#[[:space:]].*//' "$_SELF")
+  echo "$(c_head "── Large folders whisk has no rule for (>= ${_min} MB; report only, nothing is deleted) ──")"
+  for _d in ~/"Library/Application Support"/*(N/) ~/.[^.]*(N/) ~/.cache/*(N/) ~/.local/share/*(N/); do
+    [[ "${_d:t}" == (.Trash|.cache|.local|.config) ]] && continue
+    [[ "$_code" == *"${_d:t}"* ]] && continue
+    _kb=$(du -sk "$_d" 2>/dev/null | cut -f1)
+    (( ${_kb:-0} >= _min * 1024 )) && printf "  %7d MB  %s\n" $(( _kb / 1024 )) "${_d/#$HOME/~}"
+  done | sort -rn
+  echo "  Sizes are approximate (clones and hard links count twice). Know what one is? Open an issue."
+  exit 0
+}
+
 # ── Dispatch: run-mode selection (each cleanup function self-guards on its flag) ──
 main() {
   (( ${@[(I)--uninstall]} || ${@[(I)--purge]} )) && _uninstall "$@"   # --purge implies uninstall; handled first
+  run_from_plan   # exits after applying (or previewing) a saved plan
   run_report      # read-only; exits the script if --report/--json
+  run_unknown     # read-only; exits the script if --unknown
   # --pick is an INTERACTIVE-ONLY mode: it must not trigger the automatic batch sweeps (Tier 1
   # caches, --deep, --models) or their sudo prompts. The only thing it deletes is what you mark in
   # the one scan picker. Without --pick, behavior is unchanged (bare run = Tier 1; flags add).
   if ! $PICK; then
+    _is_ai_tool _ >/dev/null   # read installed AI apps' bundle ids once, before any sweep
     clean_tier1     # always-safe caches
     clean_deep      # Tier 2 (self-guards on $DEEP)
+    clean_cowork_vm # strict ask; every run if unused 30+ days, else --deep only
     clean_models    # self-guards on $MODELS
   fi
   run_scan        # self-guards on $SCAN; under --pick this is the sole deleter (one fzf picker per category)

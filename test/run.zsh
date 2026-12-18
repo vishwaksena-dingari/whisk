@@ -354,6 +354,231 @@ _kept=0; for _e in Code Cursor Antigravity; do [[ -f "$FIX/Library/Application S
                  || bad "--deep --yes deleted editor data without a typed y ($_kept/3 kept)"
 rm -rf "$FIX"
 
+# 5i5, --deep's ~/Library/Caches wipe skips AI-tool caches. It used to glob Caches/* and removed
+#       Cursor's compile cache with no prompt; the other caches in that folder must still go.
+FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"
+make_stubs "$STUBDIR"
+mkdir -p "$FIX/Library/Caches/cursor-compile-cache" "$FIX/Library/Caches/com.example.app"
+print x > "$FIX/Library/Caches/cursor-compile-cache/a"; print x > "$FIX/Library/Caches/com.example.app/a"
+HOME="$FIX" STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --deep --apply --yes </dev/null >/dev/null 2>&1
+[[ -f "$FIX/Library/Caches/cursor-compile-cache/a" ]] && ok "--deep keeps AI-tool caches in ~/Library/Caches" \
+                                                       || bad "--deep deleted an AI-tool cache in ~/Library/Caches without asking"
+[[ -e "$FIX/Library/Caches/com.example.app" ]] && bad "--deep no longer clears ordinary ~/Library/Caches entries" \
+                                                || ok "--deep still clears ordinary ~/Library/Caches entries"
+rm -rf "$FIX"
+
+# 5i6, --plan / --from-plan. --plan saves exactly what the preview lists and deletes nothing.
+#       --apply --from-plan deletes only lines still in plan.txt that --plan itself listed: a removed
+#       line is kept, a hand-added line (here, user data) is never deleted, and a stale plan is refused.
+FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"
+make_stubs "$STUBDIR"
+_wk() { HOME="$FIX" XDG_CACHE_HOME= XDG_CONFIG_HOME= STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" "$@" </dev/null >/dev/null 2>&1; }
+mkdir -p "$FIX/.npm/_npx" "$FIX/.cache/node" "$FIX/Documents/thesis"
+print x > "$FIX/.npm/_npx/a"; print x > "$FIX/.cache/node/a"; print x > "$FIX/Documents/thesis/a"
+_wk --plan
+_PF="$FIX/.cache/whisk/plan.txt"
+grep -qxF "$FIX/.npm/_npx" "$_PF" 2>/dev/null && grep -qxF "$FIX/.cache/node" "$_PF" \
+  && ok "--plan saves every path the preview lists" || bad "--plan did not save the preview's paths"
+[[ -f "$FIX/.npm/_npx/a" && -f "$FIX/.cache/node/a" ]] && ok "--plan deletes nothing" || bad "--plan DELETED a file"
+grep -vxF "$FIX/.cache/node" "$_PF" > "$_PF.tmp"; mv "$_PF.tmp" "$_PF"
+print -r -- "$FIX/Documents/thesis" >> "$_PF"
+_wk --apply --from-plan
+[[ ! -e "$FIX/.npm/_npx" ]]           && ok "--from-plan deletes a planned path"            || bad "--from-plan did not delete a planned path"
+[[ -f "$FIX/.cache/node/a" ]]         && ok "--from-plan keeps a path whose line was removed" || bad "--from-plan deleted a path removed from the plan"
+[[ -f "$FIX/Documents/thesis/a" ]]    && ok "--from-plan never deletes a hand-added line"     || bad "--from-plan DELETED a line whisk never listed"
+mkdir -p "$FIX/.npm/_npx"; print x > "$FIX/.npm/_npx/a"
+_wk --plan; touch -t 202001010000 "$FIX/.cache/whisk/.plan-original"
+_wk --apply --from-plan; _rc=$?
+(( _rc != 0 )) && [[ -f "$FIX/.npm/_npx/a" ]] && ok "--from-plan refuses a plan older than 24 hours" \
+                                             || bad "--from-plan applied a stale plan (rc=$_rc)"
+rm -rf "$FIX"
+
+# 5i7, protected folders. --ignore adds a folder (and refuses $HOME, which would protect everything);
+#       --setup reads folders from stdin; a non-interactive first run tells whoever is driving it
+#       (a script or an AI assistant) to ask the person which folders to protect.
+FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"
+make_stubs "$STUBDIR"
+_IGF="$FIX/.config/whisk/ignore"
+_out=$(_wk_out() { HOME="$FIX" XDG_CACHE_HOME= XDG_CONFIG_HOME= STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" "$@" </dev/null 2>&1; }; _wk_out)
+[[ "$_out" == *"Ask them which folders to protect"* ]] && ok "non-interactive first run tells the caller to ask which folders to protect" \
+                                                      || bad "first run printed no protected-folders notice"
+_wk --ignore "$FIX/Developer/thesis"
+grep -qxF "$FIX/Developer/thesis" "$_IGF" 2>/dev/null && ok "--ignore adds a folder to the protected list" || bad "--ignore did not add the folder"
+_wk --ignore "$FIX"; _rc=$?
+(( _rc != 0 )) && ! grep -qxF "$FIX" "$_IGF" && ok "--ignore refuses \$HOME" || bad "--ignore accepted \$HOME"
+print -r -- "$FIX/Developer/data" | HOME="$FIX" XDG_CONFIG_HOME= zsh "$SCRIPT" --setup >/dev/null 2>&1
+grep -qxF "$FIX/Developer/data" "$_IGF" && [[ -e "$FIX/.config/whisk/.setup-done" ]] \
+  && ok "--setup records folders from stdin and marks setup done" || bad "--setup did not record the folder"
+_out=$(HOME="$FIX" XDG_CACHE_HOME= XDG_CONFIG_HOME= STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" </dev/null 2>&1)
+[[ "$_out" != *"Ask them which folders to protect"* ]] && ok "no protected-folders notice once folders are set" \
+                                                       || bad "notice repeats after folders were set"
+rm -rf "$FIX"
+
+# 5i8, GitHub CLI API cache is Tier 1 junk; its auth config (~/.config/gh) is never touched.
+FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"
+make_stubs "$STUBDIR"
+mkdir -p "$FIX/.cache/gh" "$FIX/.config/gh"; print x > "$FIX/.cache/gh/api"; print t > "$FIX/.config/gh/hosts.yml"
+_wk --apply --yes
+[[ ! -e "$FIX/.cache/gh" ]] && ok "Tier 1 clears the GitHub CLI cache" || bad "Tier 1 left ~/.cache/gh"
+[[ -f "$FIX/.config/gh/hosts.yml" ]] && ok "GitHub CLI auth config kept" || bad "DELETED ~/.config/gh/hosts.yml"
+rm -rf "$FIX"
+
+# 5i9, Claude Cowork VM: strict ask (--yes never deletes it); asked in every run when unused 30+ days,
+#       otherwise only under --deep.
+FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"
+make_stubs "$STUBDIR"
+_VB="$FIX/Library/Application Support/Claude/vm_bundles"; mkdir -p "$_VB/claudevm.bundle"; print x > "$_VB/claudevm.bundle/rootfs.img"
+_o=$(HOME="$FIX" STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" </dev/null 2>&1)
+[[ "$_o" != *"Cowork VM"* ]] && ok "fresh Cowork VM not offered without --deep" || bad "fresh Cowork VM offered in a default run"
+_o=$(HOME="$FIX" STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --deep </dev/null 2>&1)
+[[ "$_o" == *"would delete: $_VB"* ]] && ok "--deep preview lists the Cowork VM" || bad "--deep preview missing the Cowork VM"
+touch -t 202001010000 "$_VB/claudevm.bundle/rootfs.img"
+_o=$(HOME="$FIX" STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" </dev/null 2>&1)
+[[ "$_o" == *"would delete: $_VB"* ]] && ok "unused 30+ days: Cowork VM offered in a default run" || bad "stale Cowork VM not offered"
+HOME="$FIX" STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --deep --apply --yes </dev/null >/dev/null 2>&1
+[[ -f "$_VB/claudevm.bundle/rootfs.img" ]] && ok "--yes alone keeps the Cowork VM (strict prompt)" || bad "--yes DELETED the Cowork VM"
+rm -rf "$FIX"
+
+# 5i10, unused simulator runtimes: --deep lists only runtimes no device uses, via simctl; strict ask, so
+#        --yes alone deletes none.
+if command -v python3 >/dev/null 2>&1; then
+FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"
+make_stubs "$STUBDIR"
+cat > "$STUBDIR/xcrun" <<'STUB'
+#!/bin/sh
+printf "%s %s\n" xcrun "$*" >> "$STUB_LOG"
+case "$*" in
+  "simctl runtime list -j") echo '{"AAA":{"deletable":true,"runtimeIdentifier":"x.iOS-1","sizeBytes":5000000000,"version":"1"},"BBB":{"deletable":true,"runtimeIdentifier":"x.iOS-2","sizeBytes":4000000000,"version":"2"}}' ;;
+  "simctl list devices -j") echo '{"devices":{"x.iOS-2":[{"name":"iPhone"}]}}' ;;
+esac
+exit 0
+STUB
+chmod +x "$STUBDIR/xcrun"
+_o=$(HOME="$FIX" STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --deep </dev/null 2>&1)
+[[ "$_o" == *"would run: xcrun simctl runtime delete AAA"* ]] && ok "--deep preview offers the unused simulator runtime" || bad "--deep missed the unused simulator runtime"
+[[ "$_o" != *"runtime delete BBB"* ]] && ok "runtime still used by a device is not offered" || bad "offered a runtime a device still uses"
+HOME="$FIX" STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --deep --apply --yes </dev/null >/dev/null 2>&1
+grep -q "runtime delete" "$LOG" && bad "--yes deleted a simulator runtime without a typed y" || ok "--yes alone deletes no simulator runtime (strict)"
+rm -rf "$FIX"
+fi
+
+# 5i11, crash reports older than 7 days go with old logs; recent ones stay. Framework build caches
+#        (.next etc.) are offered in the --scan build-output batch.
+FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"
+make_stubs "$STUBDIR"
+_DR="$FIX/Library/Logs/DiagnosticReports"; mkdir -p "$_DR" "$FIX/proj/.next/cache"
+print x > "$_DR/old.ips"; print x > "$_DR/new.ips"; touch -t 202001010000 "$_DR/old.ips"; print x > "$FIX/proj/.next/cache/a"
+HOME="$FIX" STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --apply --yes </dev/null >/dev/null 2>&1
+[[ ! -e "$_DR/old.ips" ]] && ok "crash report older than 7 days removed" || bad "old crash report kept"
+[[ -f "$_DR/new.ips" ]] && ok "recent crash report kept" || bad "DELETED a recent crash report"
+_o=$(HOME="$FIX" STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --scan </dev/null 2>&1)
+[[ "$_o" == *"proj/.next"* ]] && ok "--scan lists a .next framework cache" || bad "--scan missed the .next cache"
+rm -rf "$FIX"
+
+# 5i12, AI-tool detection. Short names match only as whole words (Xcode is NOT an AI tool, so its
+#        cache is cleared); more AI tools are protected (Zed); and a cache folder named by an installed
+#        AI app's bundle id (Cursor: com.todesktop.<id>) is protected under --deep.
+FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"
+make_stubs "$STUBDIR"
+_C="$FIX/Library/Caches"; mkdir -p "$_C/com.apple.dt.Xcode" "$_C/dev.zed.Zed" "$_C/com.todesktop.t3st" "$FIX/Applications/Cursor.app/Contents"
+for _d in com.apple.dt.Xcode dev.zed.Zed com.todesktop.t3st; do print x > "$_C/$_d/a"; done
+cat > "$FIX/Applications/Cursor.app/Contents/Info.plist" <<'PL'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.todesktop.t3st</string></dict></plist>
+PL
+HOME="$FIX" STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --deep --apply --yes </dev/null >/dev/null 2>&1
+[[ ! -e "$_C/com.apple.dt.Xcode" ]] && ok "--deep clears Xcode's cache (not mistaken for an AI tool)" || bad "Xcode cache kept: 'code' matched inside 'Xcode'"
+[[ -f "$_C/dev.zed.Zed/a" ]] && ok "--deep keeps Zed's cache (AI editor)" || bad "--deep deleted Zed's cache without asking"
+[[ -f "$_C/com.todesktop.t3st/a" ]] && ok "--deep keeps a bundle-id cache of an installed AI app (Cursor)" || bad "--deep deleted Cursor's bundle-id cache"
+rm -rf "$FIX"
+
+# 5i13, --deep keeps the cache of a running app (lsappinfo stubbed to report one). --unknown only
+#        reports: lists a big folder no rule names, deletes nothing.
+FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"
+make_stubs "$STUBDIR"
+printf '#!/bin/sh\necho %s\n' "'\"Running\" ASN:0x1 bundleID=\"com.example.Running\" pid=1'" > "$STUBDIR/lsappinfo"; chmod +x "$STUBDIR/lsappinfo"
+mkdir -p "$FIX/Library/Caches/com.example.Running" "$FIX/Library/Caches/com.example.Idle"
+print x > "$FIX/Library/Caches/com.example.Running/a"; print x > "$FIX/Library/Caches/com.example.Idle/a"
+HOME="$FIX" STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --deep --apply --yes </dev/null >/dev/null 2>&1
+[[ -f "$FIX/Library/Caches/com.example.Running/a" ]] && ok "--deep keeps a running app's cache" || bad "--deep deleted a running app's cache"
+[[ ! -e "$FIX/Library/Caches/com.example.Idle" ]] && ok "--deep still clears an idle app's cache" || bad "--deep kept an idle app's cache"
+mkdir -p "$FIX/Library/Application Support/BigUnknownApp"; dd if=/dev/zero of="$FIX/Library/Application Support/BigUnknownApp/blob" bs=1024 count=2048 2>/dev/null
+_o=$(HOME="$FIX" WHISK_UNKNOWN_MIN_MB=1 STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --unknown --apply </dev/null 2>&1)
+[[ "$_o" == *"BigUnknownApp"* ]] && ok "--unknown lists a big folder no rule names" || bad "--unknown missed BigUnknownApp"
+[[ -f "$FIX/Library/Application Support/BigUnknownApp/blob" ]] && ok "--unknown deleted nothing, even with --apply" || bad "--unknown DELETED a file"
+rm -rf "$FIX"
+
+# 5i14, _rm never expands glob characters in a path: an old installer named "x*.dmg" is removed, while
+#        a newer "xyz.dmg" that the pattern would match stays.
+FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"
+make_stubs "$STUBDIR"
+mkdir -p "$FIX/Downloads"; mkfile -n 60m "$FIX/Downloads/x*.dmg"; mkfile -n 60m "$FIX/Downloads/xyz.dmg"; touch -t 202001010000 "$FIX/Downloads/x*.dmg"
+HOME="$FIX" STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --apply --yes </dev/null >/dev/null 2>&1
+[[ ! -e "$FIX/Downloads/x*.dmg" ]] && ok "old installer with a glob character in its name removed" || bad "old 'x*.dmg' installer kept"
+[[ -f "$FIX/Downloads/xyz.dmg" ]] && ok "glob character not expanded: newer xyz.dmg kept" || bad "'x*.dmg' expanded and DELETED xyz.dmg"
+rm -rf "$FIX"
+
+# 5i15, --scan's cache catch-all keeps a running app's cache (by bundle id, or vendor word for folders
+#        like BraveSoftware) and treats an AI app's bundle-id cache as strict (--yes keeps it). Envs and
+#        node_modules inside dot-folders at the top of ~ are installed tools' runtimes: never offered.
+FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"
+make_stubs "$STUBDIR"
+printf '#!/bin/sh\necho %s\n' "'\"Ex\" ASN:0x1 bundleID=\"com.example.Running\" pid=1'" > "$STUBDIR/lsappinfo"; chmod +x "$STUBDIR/lsappinfo"
+mkdir -p "$FIX/Applications/Cursor.app/Contents"
+cat > "$FIX/Applications/Cursor.app/Contents/Info.plist" <<'PL'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.todesktop.t3st</string></dict></plist>
+PL
+for _d in .cache/com.example.Running Library/Caches/ExampleSoftware Library/Caches/com.todesktop.t3st.ShipIt .cache/bigtool; do
+  mkdir -p "$FIX/$_d"; dd if=/dev/zero of="$FIX/$_d/blob" bs=1024 count=2048 2>/dev/null
+done
+mkdir -p "$FIX/.sometool/venv" "$FIX/proj/venv" "$FIX/.sometool/node_modules/a" "$FIX/proj2/node_modules/a"
+print "home = /usr/bin" > "$FIX/.sometool/venv/pyvenv.cfg"; print "home = /usr/bin" > "$FIX/proj/venv/pyvenv.cfg"
+print x > "$FIX/.sometool/node_modules/a/i.js"; print x > "$FIX/proj2/node_modules/a/i.js"
+HOME="$FIX" CACHE_MIN_MB=1 STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --scan --apply --yes </dev/null >/dev/null 2>&1
+[[ -f "$FIX/.cache/com.example.Running/blob" ]] && ok "--scan keeps a running app's cache (bundle id)" || bad "--scan deleted a running app's cache"
+[[ -f "$FIX/Library/Caches/ExampleSoftware/blob" ]] && ok "--scan keeps a running app's cache (vendor word)" || bad "--scan deleted ExampleSoftware while its app runs"
+[[ -f "$FIX/Library/Caches/com.todesktop.t3st.ShipIt/blob" ]] && ok "--scan: AI app's bundle-id cache needs a typed y (--yes keeps it)" || bad "--scan --yes deleted Cursor's ShipIt cache"
+[[ ! -e "$FIX/.cache/bigtool" ]] && ok "--scan still clears an ordinary big cache" || bad "--scan kept an ordinary big cache"
+[[ -f "$FIX/.sometool/venv/pyvenv.cfg" && -f "$FIX/.sometool/node_modules/a/i.js" ]] && ok "--scan never offers envs/node_modules inside ~/.<tool>" || bad "--scan deleted a tool's runtime env in a dot-folder"
+[[ ! -e "$FIX/proj/venv" && ! -e "$FIX/proj2/node_modules" ]] && ok "--scan still clears project venv and node_modules" || bad "--scan missed project venv/node_modules"
+mkdir -p "$FIX/.sometool/dist" "$FIX/proj3/dist" "$FIX/proj4/x.leveldb" "$FIX/proj4/logs"
+print '{"name":"t"}' > "$FIX/proj3/package.json"; print '{"name":"t"}' > "$FIX/.sometool/package.json"
+print x > "$FIX/.sometool/dist/a.js"; print x > "$FIX/proj3/dist/a.js"
+dd if=/dev/zero of="$FIX/proj4/x.leveldb/000023.log" bs=1024 count=200 2>/dev/null
+dd if=/dev/zero of="$FIX/proj4/logs/app.log" bs=1024 count=200 2>/dev/null
+HOME="$FIX" CACHE_MIN_MB=1 STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --scan --apply --yes </dev/null >/dev/null 2>&1
+[[ -f "$FIX/.sometool/dist/a.js" ]] && ok "--scan never offers a tool's dist/ inside ~/.<tool>" || bad "--scan deleted dist/ inside a dot-folder tool"
+[[ -f "$FIX/proj4/x.leveldb/000023.log" ]] && ok "--scan keeps a LevelDB write-ahead .log (database data)" || bad "--scan deleted a LevelDB .log"
+[[ ! -e "$FIX/proj4/logs/app.log" ]] && ok "--scan still removes an ordinary big project log" || bad "--scan kept an ordinary project log"
+rm -rf "$FIX"
+
+# 5i16, Hugging Face models whose bytes sit in a shared hub/blobs store are sized by their snapshot
+#        links, not as ~0. --unknown ignores folder names that appear only in a comment, but still
+#        skips ones the code names. Unsloth Studio's uv cache is offered unless Studio is running.
+FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"
+make_stubs "$STUBDIR"
+_hm="$FIX/.cache/huggingface/hub/models--acme--Big-GGUF"; mkdir -p "$_hm/snapshots/abc" "$FIX/.cache/huggingface/hub/blobs/6f"
+dd if=/dev/zero of="$FIX/.cache/huggingface/hub/blobs/6f/6fblob" bs=1024 count=3072 2>/dev/null
+ln -s ../../../blobs/6f/6fblob "$_hm/snapshots/abc/model.gguf"
+_o=$(HOME="$FIX" STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --models </dev/null 2>&1)
+[[ "$_o" == *"3M"*"models--acme--Big-GGUF"* ]] && ok "--models sizes a shared-blob HF model by its links (3M)" || bad "--models sized a shared-blob HF model as ~0"
+for _d in .agent-reach .ollama; do mkdir -p "$FIX/$_d"; dd if=/dev/zero of="$FIX/$_d/blob" bs=1024 count=2048 2>/dev/null; done
+_o=$(HOME="$FIX" WHISK_UNKNOWN_MIN_MB=1 STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --unknown </dev/null 2>&1)
+[[ "$_o" == *"/.agent-reach"* ]] && ok "--unknown lists a folder named only in a comment" || bad "--unknown hid .agent-reach because a comment names it"
+[[ "$_o" != *"/.ollama"* ]] && ok "--unknown still skips a folder the code handles (.ollama)" || bad "--unknown listed .ollama, which whisk handles"
+mkdir -p "$FIX/.unsloth/studio/cache/uv" "$FIX/.unsloth/studio/outputs"; print x > "$FIX/.unsloth/studio/cache/uv/a"; print x > "$FIX/.unsloth/studio/outputs/o"
+print $$ > "$FIX/.unsloth/studio/studio.pid"
+HOME="$FIX" STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --scan --apply --yes </dev/null >/dev/null 2>&1
+[[ -f "$FIX/.unsloth/studio/cache/uv/a" ]] && ok "Unsloth Studio cache kept while Studio runs" || bad "deleted Unsloth's cache while Studio runs"
+print 999999 > "$FIX/.unsloth/studio/studio.pid"
+HOME="$FIX" STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --scan --apply --yes </dev/null >/dev/null 2>&1
+[[ ! -e "$FIX/.unsloth/studio/cache/uv" ]] && ok "Unsloth Studio uv cache cleared when Studio is not running" || bad "Unsloth Studio cache not offered"
+[[ -f "$FIX/.unsloth/studio/outputs/o" ]] && ok "Unsloth Studio outputs kept" || bad "Unsloth Studio outputs DELETED"
+rm -rf "$FIX"
+
 # 5j, THE SAFETY INVARIANT: dry-run / preview COMPUTES the preview but NEVER executes
 #       a destructive command, even sudo-level ones (tmutil snapshot deletion).
 FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"
@@ -1742,28 +1967,6 @@ HOME="$FIX" zsh "$SCRIPT" --list-ignored >/dev/null 2>&1
   && grep -qxF "$FIX/keepsafe" "$FIX/.config/whisk/ignore" \
   && ok "ignore list migrates from ~/.cache to ~/.config on next run (config, not cache)" \
   || bad "ignore-list migration to ~/.config failed"
-rm -rf "$FIX"
-
-# 5L2, rename to whisk: the ignore list moves from either previous name, and old SCREE_* settings
-#       still apply unless the WHISK_* one is set. Losing either would silently change what is deleted.
-for _old in scree dehoard; do
-  FIX=$(mktemp -d); mkdir -p "$FIX/.config/$_old"; print -r -- "$FIX/keepsafe" > "$FIX/.config/$_old/ignore"
-  HOME="$FIX" zsh "$SCRIPT" --list-ignored >/dev/null 2>&1
-  [[ -f "$FIX/.config/whisk/ignore" && ! -d "$FIX/.config/$_old" ]] \
-    && grep -qxF "$FIX/keepsafe" "$FIX/.config/whisk/ignore" \
-    && ok "ignore list migrates from ~/.config/$_old to ~/.config/whisk" \
-    || bad "ignore list NOT migrated from ~/.config/$_old"
-  rm -rf "$FIX"
-done
-new_fixture
-env SCREE_APPLY_DEFAULT=true HOME="$FIX" PATH="$SAFE_PATH" zsh "$SCRIPT" >/dev/null 2>&1
-[[ ! -e "$FIX/.npm/_npx/x" ]] && ok "old SCREE_APPLY_DEFAULT=true still honored after the rename" \
-                              || bad "old SCREE_APPLY_DEFAULT setting ignored after the rename"
-rm -rf "$FIX"
-new_fixture
-env SCREE_APPLY_DEFAULT=true WHISK_APPLY_DEFAULT=false HOME="$FIX" PATH="$SAFE_PATH" zsh "$SCRIPT" >/dev/null 2>&1
-[[ -e "$FIX/.npm/_npx/x" ]] && ok "WHISK_* setting wins over the old SCREE_* one" \
-                            || bad "old SCREE_* setting overrode the WHISK_* one (deleted in preview)"
 rm -rf "$FIX"
 
 # 5M, --uninstall (apt-remove semantics): removes logs + script, but KEEPS the user-authored ignore

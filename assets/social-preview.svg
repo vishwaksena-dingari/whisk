@@ -2,31 +2,47 @@
   <rect width="1280" height="640" fill="#0B1220"/>
   <svg x="96" y="176" width="288" height="288" viewBox="0 0 128 128"><defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0EA5A4"/>
-      <stop offset="1" stop-color="#2563EB"/>
+      <stop offset="0" stop-color="#14B8A6"/>
+      <stop offset="1" stop-color="#4F46E5"/>
     </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="bristle" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E0F2FE"/>
+    </linearGradient>
+    <mask id="gaps" maskUnits="userSpaceOnUse" x="0" y="0" width="128" height="128">
+      <rect width="128" height="128" fill="#FFFFFF"/>
+      <g fill="none" stroke="#000000" stroke-width="3.2" stroke-linecap="round">
+        <path d="M59 78 C 58 92, 56 104, 52 120"/>
+        <path d="M69 78 C 72 92, 78 104, 88 116"/>
+      </g>
+    </mask>
   </defs>
-  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
-  <g transform="translate(4 4) rotate(-38 64 64)" fill="none" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round">
-    <!-- wires: three loops meeting at the ferrule -->
-    <path d="M64 78 C 38 66, 36 22, 64 14 C 92 22, 90 66, 64 78" stroke-width="5"/>
-    <path d="M64 78 C 50 64, 49 26, 64 16 C 79 26, 78 64, 64 78" stroke-width="5"/>
-    <path d="M64 78 L 64 16" stroke-width="5"/>
-    <!-- ferrule + handle -->
-    <rect x="57" y="76" width="14" height="8" rx="3" fill="#FFFFFF" stroke="none"/>
-    <rect x="58.5" y="84" width="11" height="32" rx="5.5" fill="#FFFFFF" stroke="none"/>
+  <rect width="128" height="128" rx="20" fill="url(#bg)"/>
+  <rect width="128" height="128" rx="20" fill="url(#shine)"/>
+  <g transform="translate(66.05 60.53) scale(0.8644) translate(-74.50 -58.62)">
+  <!-- whisk broom, drawn pointing down, then tilted into a sweep -->
+  <g transform="translate(-10 -4) rotate(-30 64 64)">
+    <path d="M66 6 C 61 24, 62 44, 64 60" fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round"/>
+    <rect x="51" y="58" width="26" height="13" rx="4.5" fill="#FFFFFF"/>
+    <rect x="51" y="63" width="26" height="3" fill="#3B6FD8" opacity="0.45"/>
+    <!-- bristle clumps, fanning out with a curved sweep -->
+    <path mask="url(#gaps)" fill="url(#bristle)" d="M52 72 L76 72 C 84 86, 94 96, 106 101 C 94 113, 72 119, 50 117 C 42 112, 38 106, 35 101 C 43 92, 48 82, 52 72 Z"/>
   </g>
-  <!-- swept-away specks -->
+  <!-- sparkles: the swept spot is clean -->
   <g fill="#FFFFFF">
-    <circle cx="92" cy="40" r="4.5" opacity="0.9"/>
-    <circle cx="104" cy="30" r="3.5" opacity="0.7"/>
-    <circle cx="108" cy="46" r="2.5" opacity="0.55"/>
-    <circle cx="116" cy="34" r="2" opacity="0.4"/>
+    <path d="M102 39 l3.32 8.68 l8.68 3.32 l-8.68 3.32 l-3.32 8.68 l-3.32 -8.68 l-8.68 -3.32 l8.68 -3.32 Z"/>
+    <path d="M119 30.8 l1.99 5.21 l5.21 1.99 l-5.21 1.99 l-1.99 5.21 l-1.99 -5.21 l-5.21 -1.99 l5.21 -1.99 Z" opacity="0.85"/>
+    <path d="M121 56 l1.66 4.34 l4.34 1.66 l-4.34 1.66 l-1.66 4.34 l-1.66 -4.34 l-4.34 -1.66 l4.34 -1.66 Z" opacity="0.7"/>
+  </g>
   </g>
 </svg>
   <g font-family="Helvetica Neue, Helvetica, Arial, sans-serif" fill="#FFFFFF">
     <text x="440" y="300" font-size="132" font-weight="700" letter-spacing="-3">whisk</text>
-    <text x="444" y="368" font-size="34" fill="#CBD5E1">Safe disk cleanup for developer and ML Macs</text>
+    <text x="444" y="368" font-size="34" fill="#CBD5E1">Clean dev and ML junk off your Mac</text>
     <text x="444" y="424" font-size="26" fill="#5EEAD4" font-family="Menlo, monospace">preview first · nothing deleted without --apply</text>
   </g>
 </svg>
