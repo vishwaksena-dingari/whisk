@@ -2461,7 +2461,16 @@ clean_tier1() {
 echo "$(c_step "Clearing browser update clones...")"
 # Generic: ANY app's code-sign clone (Chrome/Brave/Edge/Arc/Vivaldi/Opera/…). These
 # are update artifacts that are supposed to self-delete but often don't. No app list.
-_rm "${BASE}/X/"*.code_sign_clone
+# A running Chromium browser executes FROM its clone (lsof shows the binary open there), so a
+# clone whose app is running is kept: deleting it breaks new helpers/tabs until a restart.
+local _csc
+for _csc in "${BASE}/X/"*.code_sign_clone(N); do
+  if _app_running "${${_csc:t}%.code_sign_clone}"; then
+    echo "$(c_dim "  ⊘ ${${_csc:t}%.code_sign_clone} is running, its update clone kept (quit it to clear)")"
+  else
+    _rm "$_csc"
+  fi
+done
 
 echo "$(c_step "Clearing screenshot temp dirs...")"
 _rm "${TMPDIR}TemporaryItems/NSIRD_screencaptureui_"*

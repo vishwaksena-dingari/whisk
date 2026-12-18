@@ -21,6 +21,8 @@ New things a run can delete in this release (each behind the flag or prompt show
   `y` for AI-app caches (it offered Cursor's update cache); envs, `node_modules`, build output and logs
   inside dot-folders at the top of `~` (installed tools' runtimes, not projects); LevelDB `*.log`
   files (a browser database's write-ahead log, not a log).
+- Tier 1 keeps the code-sign clone of a running browser (it runs from that copy; deleting it broke new
+  tabs and helpers until a restart). Idle apps' clones are still removed.
 - `--scan`: Unsloth Studio's uv download cache and logs (skipped while Studio runs).
 
 ### Changed

@@ -579,6 +579,18 @@ HOME="$FIX" STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --scan --ap
 [[ -f "$FIX/.unsloth/studio/outputs/o" ]] && ok "Unsloth Studio outputs kept" || bad "Unsloth Studio outputs DELETED"
 rm -rf "$FIX"
 
+# 5i17, a running browser executes from its code-sign clone: Tier 1 keeps a running app's clone and
+#        still removes an idle one. TMPDIR is pointed inside the fixture so BASE/X is the fixture's.
+FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"
+make_stubs "$STUBDIR"
+printf '#!/bin/sh\necho %s\n' "'\"Ex\" ASN:0x1 bundleID=\"com.example.Browser\" pid=1'" > "$STUBDIR/lsappinfo"; chmod +x "$STUBDIR/lsappinfo"
+mkdir -p "$FIX/T" "$FIX/X/com.example.Browser.code_sign_clone" "$FIX/X/com.example.Idle.code_sign_clone"
+print x > "$FIX/X/com.example.Browser.code_sign_clone/b"; print x > "$FIX/X/com.example.Idle.code_sign_clone/b"
+HOME="$FIX" TMPDIR="$FIX/T/" STUB_LOG="$LOG" PATH="$STUBDIR:$SAFE_PATH" zsh "$SCRIPT" --apply --yes </dev/null >/dev/null 2>&1
+[[ -f "$FIX/X/com.example.Browser.code_sign_clone/b" ]] && ok "Tier 1 keeps a running browser's code-sign clone" || bad "deleted a running browser's code-sign clone"
+[[ ! -e "$FIX/X/com.example.Idle.code_sign_clone" ]] && ok "Tier 1 still removes an idle app's code-sign clone" || bad "idle code-sign clone not removed"
+rm -rf "$FIX"
+
 # 5j, THE SAFETY INVARIANT: dry-run / preview COMPUTES the preview but NEVER executes
 #       a destructive command, even sudo-level ones (tmutil snapshot deletion).
 FIX=$(mktemp -d); STUBDIR="$FIX/.stubs"; LOG="$FIX/stub.log"
